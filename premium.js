@@ -3617,7 +3617,7 @@ function openEntry(type, preset) {
   if (realType === 'ingreso' && myAccts.length) {
     extra += '<div class="ft-field"><label>' + (es ? '¿A qué cuenta llega? (opcional)' : 'Which account does it land in? (optional)') + '</label><select id="eAcctIn"><option value="">' + (es ? 'Ninguna' : 'None') + '</option>' + myAccts.map(function (a) { return '<option value="' + a.id + '">' + a.name + ' (' + FT.money(FT.accountFree(a), { cents: true }) + ')</option>'; }).join('') + '</select></div>';
   }
-  if (FT.hogarConnected() && (realType === 'gasto' || realType === 'inversion' || (realType === 'suscripcion' && !isServ))) {
+  if ((FT.hogarConnected() || hogarAccts.length) && (realType === 'gasto' || realType === 'inversion' || (realType === 'suscripcion' && !isServ))) {
     extra += '<div class="ft-field"><label>' + (es ? 'Es para' : 'For') + '</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button type="button" id="ePers" class="tap" style="padding:9px;border-radius:10px;border:1.5px solid var(--g-main);background:var(--g-light);color:var(--g-dark);font-weight:800;font-family:var(--ui-font)">👤 ' + (es ? 'Personal' : 'Personal') + '</button><button type="button" id="eHog" class="tap" style="padding:9px;border-radius:10px;border:1px solid var(--hair);background:var(--sunk);color:var(--text2);font-weight:800;font-family:var(--ui-font)">🏠 ' + (es ? 'Hogar' : 'Household') + '</button></div></div>';
     if (canDeductAcct) {
       // Conjunta primero (grupo aparte, es la sugerencia/default -- no
@@ -5322,11 +5322,28 @@ function _editTxDetail(tx) {
       : '<div class="ft-field"><label>' + (es ? 'Tipo de ingreso' : 'Income type') + '</label><select id="etKind">' +
         (tx.incomeKind === 'cheque' ? ['cheque', 'extra', 'venta'] : ['extra', 'venta']).map(function (k) { return '<option value="' + k + '"' + (k === curKind ? ' selected' : '') + '>' + kindNames[k] + '</option>'; }).join('') + '</select></div>';
   }
+  // A2 (7-dic-2026): categoría, cuenta y ámbito también se pueden cambiar. La cuenta solo en movimientos que la mueven por sí mismos
+  // (no cheques con su fila, aportes de un cheque, transferencias, coberturas ni abonos pagados desde un fondo).
+  var EDIT_CATS = ['🛒 Supermercado', '🍔 Restaurantes', '💊 Salud', '⛽ Gasolina', '🏠 Renta / Hipoteca', '📱 Teléfono/Internet', '🎬 Entretenimiento', '👕 Ropa', '✈️ Viajes', '🔧 Mantenimiento', '📦 Otros'];
+  var isSpend = tx.type === 'gasto' || tx.type === 'suscripcion' || tx.type === 'hipoteca';
+  var hasChequeRowE = tx.type === 'ingreso' && FT.cheques().some(function (c) { return String(c.txId) === String(tx.id); });
+  var acctEditable = (isSpend || (tx.type === 'ingreso' && tx.incomeKind !== 'cobertura' && !hasChequeRowE)) && !tx.chequeId && !tx.cobId && !tx.fundSource && !tx.aporteManual && !tx.fromRef;
+  var jointA = FT.checking().filter(function (a) { return a.hogar; }), myA = FT.checking().filter(function (a) { return !a.hogar; });
+  var scopeEditable = (isSpend || tx.type === 'inversion') && (FT.hogarConnected() || jointA.length) && !tx._partner;
+  var curCat = tx.cat || '';
+  var catHtml = isSpend ? '<div class="ft-field"><label>' + (es ? 'Categoría' : 'Category') + '</label><select id="etCat">' + (EDIT_CATS.indexOf(curCat) < 0 && curCat ? '<option selected>' + _escH(curCat) + '</option>' : '') + EDIT_CATS.map(function (k) { return '<option' + (k === curCat ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></div>' : '';
+  var optA = function (a) { return '<option value="' + _escH(a.id) + '"' + (String(a.id) === String(tx.checkingAccountId) ? ' selected' : '') + '>' + _escH(a.name) + ' (' + FT.money(FT.accountFree(a), { cents: true }) + ')</option>'; };
+  var acctHtml = acctEditable && (myA.length || jointA.length) ? '<div class="ft-field"><label>' + (tx.type === 'ingreso' ? (es ? '¿A qué cuenta llegó?' : 'Which account did it land in?') : (es ? '¿De qué cuenta se pagó?' : 'Paid from which account?')) + '</label><select id="etAcct"><option value="">' + (es ? 'Ninguna (efectivo / sin registrar)' : 'None (cash / untracked)') + '</option>' +
+    (myA.length ? '<optgroup label="' + (es ? 'Mis cuentas' : 'My accounts') + '">' + myA.map(optA).join('') + '</optgroup>' : '') + (jointA.length ? '<optgroup label="' + (es ? 'Cuentas del hogar' : 'Household accounts') + '">' + jointA.map(optA).join('') + '</optgroup>' : '') + '</select>' +
+    '<p style="font-size:10px;color:var(--text3);margin-top:4px">' + (es ? 'Si cambias la cuenta, el dinero regresa a la anterior y sale de la nueva.' : 'If you change the account, the money goes back to the old one and comes out of the new one.') + '</p></div>' : '';
+  var scopeHtml = scopeEditable ? '<div class="ft-field"><label>' + (es ? 'Es para' : 'For') + '</label><select id="etScope"><option value="p"' + (tx.hogar === true ? '' : ' selected') + '>👤 ' + (es ? 'Personal' : 'Personal') + '</option><option value="h"' + (tx.hogar === true ? ' selected' : '') + '>🏠 ' + (es ? 'Hogar' : 'Household') + '</option></select>' +
+    '<p style="font-size:10px;color:var(--text3);margin-top:4px">' + (es ? 'Hogar: cuenta en el gasto de la casa y lo ve tu pareja; no suma a tus gastos personales.' : 'Household: counts in the home spending and your partner sees it; it does not add to your personal spending.') + '</p></div>' : '';
   FT.modal({
     title: es ? 'Editar registro' : 'Edit entry',
     html: '<div class="ft-field"><label>' + (es ? 'Descripción' : 'Description') + '</label><input id="etDesc" value="' + (tx.desc || '').replace(/"/g, '&quot;') + '"></div>' + kindHtml +
       '<div class="ft-field"><label>' + (es ? 'Monto' : 'Amount') + '</label><input id="etAmount" type="number" step="0.01" value="' + tx.amount + '"></div>' +
       '<div class="ft-field"><label>' + (es ? 'Fecha' : 'Date') + '</label><input id="etDate" type="date" value="' + tx.date + '"></div>' +
+      catHtml + acctHtml + scopeHtml +
       '<div class="ft-field"><label>' + (es ? 'Nota' : 'Note') + '</label><input id="etNote" value="' + (tx.note || '').replace(/"/g, '&quot;') + '"></div>',
     onSave: function (body) {
       var d0 = FT.data();
@@ -5357,7 +5374,14 @@ function _editTxDetail(tx) {
         if (i >= 0) {
           var oldTx = d.transactions[i];
           var newAmount = newAmt0;
-          if (oldTx.checkingAccountId) {
+          var acctSel = body.querySelector('#etAcct'), newAcct = acctSel ? (acctSel.value || null) : (oldTx.checkingAccountId || null);
+          var acctChanged = !!acctSel && String(newAcct || '') !== String(oldTx.checkingAccountId || '');
+          var credits = oldTx.type === 'ingreso';   // un ingreso ACREDITA su cuenta; un gasto la descuenta
+          if (acctChanged) {
+            // regresa el movimiento viejo a la cuenta anterior (si ya la había movido) y aplica el nuevo en la nueva cuenta
+            if (oldTx.checkingAccountId && !oldTx.acctPending) { var oa = parseFloat(oldTx.amount) || 0; if (oldTx.acctCredited) FT.deductChecking(oldTx.checkingAccountId, oa); else FT.creditChecking(oldTx.checkingAccountId, oa); }
+            if (newAcct && !willFuture) { if (credits) FT.creditChecking(newAcct, newAmount); else FT.deductChecking(newAcct, newAmount, newDate0); }
+          } else if (oldTx.checkingAccountId) {
             var oldAmt = parseFloat(oldTx.amount) || 0, moved = !oldTx.acctPending;
             if (moved && willFuture) {
               // pasa a pendiente: devolver el movimiento viejo a la cuenta
@@ -5384,6 +5408,9 @@ function _editTxDetail(tx) {
             note: body.querySelector('#etNote').value.trim()
           });
           if (kindSel && kindSel.value) dd.transactions[j].incomeKind = kindSel.value;
+          var catSel = body.querySelector('#etCat'); if (catSel && catSel.value) dd.transactions[j].cat = catSel.value;
+          var scopeSel = body.querySelector('#etScope'); if (scopeSel) { if (scopeSel.value === 'h') dd.transactions[j].hogar = true; else delete dd.transactions[j].hogar; }
+          if (acctChanged) { if (newAcct) { dd.transactions[j].checkingAccountId = newAcct; if (credits) dd.transactions[j].acctCredited = true; else delete dd.transactions[j].acctCredited; } else { delete dd.transactions[j].checkingAccountId; delete dd.transactions[j].acctCredited; delete dd.transactions[j].acctPending; } }
           if (willFuture) { dd.transactions[j].pendiente = true; if (dd.transactions[j].checkingAccountId) dd.transactions[j].acctPending = true; }
           else { delete dd.transactions[j].pendiente; delete dd.transactions[j].acctPending; }
           FT.saveData(dd);

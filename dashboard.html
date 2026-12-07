@@ -126,6 +126,12 @@ function totals() {
   t.spent = t.needs + t.wants + t.inversion;
   return t;
 }
+/** A3 (7-dic-2026): lo del hogar que pagaste con una cuenta PERSONAL tuya este mes (adelantos). Lo pagado con House/Joint o sin cuenta no entra. */
+function hogarPaidFromMyAccounts(txs) {
+  var mine = {}; FT.checking().forEach(function (a) { if (!a.hogar) mine[String(a.id)] = true; });
+  return (txs || []).filter(function (x) { return x.hogar === true && ['gasto', 'suscripcion', 'hipoteca'].indexOf(x.type) > -1 && x.checkingAccountId != null && mine[String(x.checkingAccountId)]; })
+    .reduce(function (s, x) { return s + (parseFloat(x.amount) || 0); }, 0);
+}
 function partnerHogarSpent() {
   var h = FT.hogar();
   if (!h.connected || !h.partnerEmail) return 0;
@@ -258,6 +264,7 @@ function render() {
   // tiene un campo separado t.hogar desde el 15-oct-2026 -- separación
   // total por etiqueta, ver comentario en totals()).
   var hogarCombined = t.hogarTotal + partnerHogarSpent();
+  var hogarFromPocket = hogarPaidFromMyAccounts(t.txs);
   // Presupuesto del hogar (QA 29-sep-2026): mismo cálculo que ya usa
   // hogar.html (hogarBudgetHero) -- % combinado (pago + ahorro de casa)
   // sobre el ingreso combinado de los dos. Se replica aquí en vez de
@@ -291,7 +298,7 @@ function render() {
     splitHTML =
       '<div class="d-split">' +
         '<button class="c" onclick="explain(\'ingreso\')"><span class="m pos">+</span>' + FT.money(t.ingreso, { cents: true }) + ' <small>' + (es ? 'ingreso' : 'income') + '</small></button>' +
-        (FT.hogarConnected() ? '<button class="c" onclick="explain(\'hogar\')"><span class="m neg">−</span>' + FT.money(hogarCombined, { cents: true }) + ' <small>' + (es ? 'hogar' : 'household') + '</small></button>' : '') +
+        (FT.hogarConnected() ? '<button class="c" onclick="explain(\'hogar\')"><span class="m neg">−</span>' + FT.money(hogarFromPocket, { cents: true }) + ' <small>' + (es ? 'hogar · de tu bolsillo' : 'household · from your pocket') + '</small></button>' : '') +
       '</div>';
   }
   // N6: el hero mostraba redondeado a entero (regla original "sin decimales
@@ -621,7 +628,7 @@ function explain(kind) {
     // render(), no existe aquí dentro de explain() -- usarla tronaba con
     // ReferenceError y esta hoja nunca abría. Mismo cálculo, expresado
     // directo con lo que sí está disponible en este scope.
-    rows = [[es ? 'Tu gasto marcado hogar' : 'Your household expenses', FT.money(t.hogarTotal)], [es ? 'Gasto de tu pareja' : "Partner's expenses", FT.money(partnerHogarSpent())], [es ? '= Combinado' : '= Combined', FT.money(t.hogarTotal + partnerHogarSpent())]];
+    rows = [[es ? 'De tu bolsillo (pagado con tu cuenta personal)' : 'From your pocket (paid with your personal account)', FT.money(hogarPaidFromMyAccounts(t.txs), { cents: true })], [es ? 'Tu gasto marcado hogar' : 'Your household expenses', FT.money(t.hogarTotal)], [es ? 'Gasto de tu pareja' : "Partner's expenses", FT.money(partnerHogarSpent())], [es ? '= Combinado' : '= Combined', FT.money(t.hogarTotal + partnerHogarSpent())]];
   } else if (kind === 'needs' || kind === 'wants' || kind === 'savings') {
     var pctLbl = { needs: '50%', wants: '30%', savings: '20%' }[kind];
     var spent = kind === 'needs' ? t.needs : kind === 'wants' ? t.wants : (t.personalAhorro + t.inversion);

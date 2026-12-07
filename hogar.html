@@ -361,7 +361,7 @@ function renderDashboard(hogar) {
     '<div class="hg-hero">' +
       '<div class="lbl">' + (L ? 'Gastado del hogar en ' + mesNameH : 'Household spending in ' + mesNameH) + '</div>' +
       '<div class="amt" style="margin-bottom:10px">' + FT.money(spentH, { cents: true }) + '</div>' +
-      '<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;margin-bottom:6px"><span>' + (L ? 'Presupuesto ' : 'Budget ') + FT.money(hogarBudgetHero) + '</span><span style="color:' + (budLeftH < 0 ? 'var(--red)' : 'var(--g-main)') + '">' + FT.money(budLeftH, { cents: true }) + ' ' + (L ? 'restante' : 'left') + '</span></div>' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;margin-bottom:6px"><span>' + (L ? 'Presupuesto ' : 'Budget ') + FT.money(hogarBudgetHero, { cents: true }) + '</span><span style="color:' + (budLeftH < 0 ? 'var(--red)' : 'var(--g-main)') + '">' + FT.money(budLeftH, { cents: true }) + ' ' + (L ? 'restante' : 'left') + '</span></div>' +
       '<div class="ft-track" style="height:6px"><div class="ft-fill" data-pct="' + budPctH + '" style="width:0;background:' + (budPctH >= 90 ? 'var(--red)' : 'var(--g-main)') + '"></div></div>' +
       '<details class="hg-more"><summary>' + (L ? 'Ver detalle del presupuesto' : 'Budget details') + '</summary>' +
         '<div style="font-size:11px;color:var(--text3);margin:10px 0 8px">' + (L ? 'Presupuesto del hogar (' + hogarPctTotal + '% de cada cheque)' : 'Household budget (' + hogarPctTotal + '% of each paycheck)') + '</div>' +
