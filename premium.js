@@ -4736,7 +4736,7 @@ var I18N = {
     save: 'Guardar', cancel: 'Cancelar', delete: 'Eliminar', edit: 'Editar', close: 'Cerrar', confirm: 'Confirmar',
     help: 'Ayuda', logout: 'Cerrar sesión', language: 'Idioma',
     automations_done: 'Movimientos automáticos al día',
-    money_group_your: 'Tu dinero', money_group_debts: 'Deudas y pagos', money_group_input: 'Entrada de datos',
+    more_group_review: 'Revisar', money_group_your: 'Tu dinero', money_group_debts: 'Deudas y pagos', money_group_input: 'Entrada de datos',
     money_group_analysis: 'Análisis', money_group_account: 'Cuenta',
     l_ahorro: 'Ahorro libre', l_emergencia: 'Fondo de emergencia', l_inversiones: 'Inversiones', l_metas: 'Metas', l_midinero: 'Mi dinero',
     l_deudas: 'Deudas', l_suscripciones: 'Suscripciones', l_servicios: 'Servicios', l_recurrentes: 'Recurrentes',
@@ -4750,7 +4750,7 @@ var I18N = {
     save: 'Save', cancel: 'Cancel', delete: 'Delete', edit: 'Edit', close: 'Close', confirm: 'Confirm',
     help: 'Help', logout: 'Log out', language: 'Language',
     automations_done: 'Automatic entries caught up',
-    money_group_your: 'Your money', money_group_debts: 'Debts & payments', money_group_input: 'Data entry',
+    more_group_review: 'Review', money_group_your: 'Your money', money_group_debts: 'Debts & payments', money_group_input: 'Data entry',
     money_group_analysis: 'Analysis', money_group_account: 'Account',
     l_ahorro: 'Free savings', l_emergencia: 'Emergency fund', l_inversiones: 'Investments', l_metas: 'Goals', l_midinero: 'My money',
     l_deudas: 'Debts', l_suscripciones: 'Subscriptions', l_servicios: 'Utilities', l_recurrentes: 'Recurring',
@@ -4799,7 +4799,7 @@ html,body{margin:0;padding:0;}
 body{font-family:var(--ui-font);background:#EDEEF1;color:var(--ink);-webkit-text-size-adjust:100%;}
 body.ft-ready .ft-app{background:var(--white);}
 .ft-app{max-width:var(--ft-appw);margin:0 auto;background:var(--white);min-height:100vh;position:relative;box-shadow:0 0 0 1px rgba(20,20,30,.04);}
-.ft-page{padding:22px 18px 104px;}
+.ft-page{padding:22px 18px 116px;}
 .ft-num{font-family:var(--round-font);font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:-.4px;}
 input,select,textarea{font-size:16px;font-family:var(--ui-font);}
 .tap{transition:transform .16s ease;}
@@ -4900,14 +4900,15 @@ button{font-family:var(--ui-font);}
 .ft-btn-ghost{background:var(--sunk);border:1.5px solid var(--hair);color:var(--ink);}
 
 /* MENÚ INFERIOR (§4.9) */
-.ft-nav{position:fixed;left:0;right:0;bottom:0;max-width:var(--ft-appw);margin:0 auto;display:flex;align-items:center;justify-content:space-around;padding:9px 14px calc(9px + env(safe-area-inset-bottom));background:var(--white);border-top:1px solid var(--hair);z-index:80;}
-.ft-fab{position:fixed;right:calc(50% - var(--ft-appw)/2 + 18px);bottom:calc(88px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,var(--g-dark),var(--g-main));display:grid;place-items:center;font-size:23px;box-shadow:0 8px 20px rgba(15,81,50,.35);cursor:pointer;border:none;z-index:60;color:#fff;padding:0;}
+.ft-nav{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));max-width:calc(var(--ft-appw) - 24px);margin:0 auto;display:flex;align-items:center;gap:2px;padding:6px;border-radius:999px;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.9);box-shadow:0 10px 30px -8px rgba(17,19,24,.22),0 1px 0 rgba(255,255,255,.9) inset,0 0 0 .5px rgba(17,19,24,.08);z-index:80;}
+.ft-fab{position:fixed;right:calc(50% - var(--ft-appw)/2 + 18px);bottom:calc(104px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,var(--g-dark),var(--g-main));display:grid;place-items:center;font-size:23px;box-shadow:0 8px 20px rgba(15,81,50,.35);cursor:pointer;border:none;z-index:60;color:#fff;padding:0;}
 @media(max-width:479px){.ft-fab{right:18px;}}
 .ft-fab-badge{position:absolute;top:-3px;right:-3px;background:var(--red);color:#fff;font-size:9px;font-weight:800;width:17px;height:17px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--white);}
-.ft-nav-item{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;font-weight:800;color:var(--text3);cursor:pointer;background:none;border:none;text-decoration:none;}
-.ft-nav-item.on{color:var(--g-main);}
-.ft-nav-item .i{font-size:19px;line-height:1;}
-.ft-nav-plus{width:52px;height:52px;border-radius:50%;margin-top:-24px;flex-shrink:0;display:grid;place-items:center;font-size:26px;color:#fff;cursor:pointer;background:linear-gradient(135deg,var(--g-dark),var(--g-main));box-shadow:0 12px 24px -8px rgba(15,81,50,.6);border:3px solid #fff;}
+.ft-nav-item{flex:1;min-width:0;height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-family:-apple-system,"SF Pro Text","SF Pro Display",BlinkMacSystemFont,"Inter","Helvetica Neue",Arial,sans-serif;font-size:10.5px;font-weight:500;letter-spacing:-.1px;color:#3C3C43;cursor:pointer;background:none;border:none;border-radius:999px;text-decoration:none;transition:background .18s ease;}
+.ft-nav-item.on{background:rgba(118,118,128,.14);color:#000;font-weight:600;}
+.ft-nav-item .l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;padding:0 2px;}
+.ft-nav-item .i{width:24px;height:24px;display:block;line-height:0;}.ft-nav-item .i svg{width:24px;height:24px;display:block;}
+.ft-nav-plus{width:48px;height:48px;margin:0 4px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;font-size:26px;line-height:1;color:#fff;cursor:pointer;background:linear-gradient(135deg,var(--g-dark),var(--g-main));box-shadow:0 8px 18px -6px rgba(15,81,50,.55);border:none;}
 
 /* OVERLAYS: modal + hoja inferior — encabezado y pie FIJOS, solo el centro hace scroll */
 .ft-overlay{position:fixed;inset:0;background:rgba(15,17,24,.42);z-index:200;display:flex;opacity:0;transition:opacity .2s ease;}
@@ -5451,10 +5452,11 @@ FT.back = function (fallback) {
    14 · SHELL — header + menú inferior + hoja "Más"
    ───────────────────────────────────────────────────────────────────────── */
 var MORE_GROUPS = [
-  { key: 'money_group_your', items: [['l_midinero', 'midinero.html', '🏦'], ['l_ahorro', 'ahorro.html', '💵'], ['l_emergencia', 'emergencia.html', '🛡️'], ['l_inversiones', 'inversiones.html', '🏦'], ['l_metas', 'metas.html', '🎯']] },
+  { key: 'more_group_review', items: [['household', 'hogar.html', '👥'], ['l_analisis', 'analisis.html', '📈']] },
+  { key: 'money_group_your', items: [['l_ahorro', 'ahorro.html', '💵'], ['l_emergencia', 'emergencia.html', '🛡️'], ['l_inversiones', 'inversiones.html', '🏦'], ['l_metas', 'metas.html', '🎯']] },
   { key: 'money_group_debts', items: [['l_deudas', 'deudas.html', '💳'], ['l_suscripciones', 'suscripciones.html', '🔄'], ['l_servicios', 'servicios.html', '🏠'], ['l_recurrentes', 'recurrentes.html', '♻️']] },
   { key: 'money_group_input', items: [['l_scanner', 'scanner.html', '📷'], ['l_importar', 'importar.html', '📥']] },
-  { key: 'money_group_analysis', items: [['l_analisis', 'analisis.html', '📈'], ['l_reporte', 'reporte.html', '📄'], ['l_asistente', 'asistente.html', '💬']] },
+  { key: 'money_group_analysis', items: [['l_reporte', 'reporte.html', '📄'], ['l_asistente', 'asistente.html', '💬']] },
   { key: 'money_group_account', items: [['l_perfil', 'perfil.html', '👤'], ['l_config', 'config.html', '⚙️'], ['l_saldos', 'onboarding.html', '🧮']] }
 ];
 
@@ -5552,15 +5554,22 @@ FT.shell = function (opts) {
   // NAV
   var nav = document.createElement('nav');
   nav.className = 'ft-nav';
-  function item(k, ico, label, url) {
-    return '<a class="ft-nav-item tap ' + (opts.active === k ? 'on' : '') + '" data-k="' + k + '" href="' + url + '"><span class="i">' + ico + '</span>' + label + '</a>';
+  var NAV_ICO = {
+    home:  ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 3.8l8.5 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-4v-6h-6v6H5A1.5 1.5 0 0 1 3.5 19z"/></svg>', '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M11.1 3.1a1.5 1.5 0 0 1 1.8 0l8 6.3c.4.3.6.7.6 1.2V19a2 2 0 0 1-2 2h-3.7a.8.8 0 0 1-.8-.8V15a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5.2a.8.8 0 0 1-.8.8H4.5a2 2 0 0 1-2-2v-8.4c0-.5.2-.9.6-1.2z"/></svg>'],
+    money: ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/><path d="M16 14.5h2"/><path d="M6 6l9-2.5 1.2 2.5"/></svg>', '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 6 15.1 3.4a1 1 0 0 1 1.1.5L17 6z"/><path fill="currentColor" fill-rule="evenodd" d="M6 6.5h12a3 3 0 0 1 3 3V9H3v.5a3 3 0 0 1 3-3zM3 10.5h18V16a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm13 3.25a.75.75 0 0 0 0 1.5h2a.75.75 0 0 0 0-1.5z"/></svg>'],
+    hist:  ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20"/><circle cx="4.3" cy="6.5" r=".6" fill="currentColor"/><circle cx="4.3" cy="12" r=".6" fill="currentColor"/><circle cx="4.3" cy="17.5" r=".6" fill="currentColor"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20"/><circle cx="4.3" cy="6.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.3" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.3" cy="17.5" r="1.3" fill="currentColor" stroke="none"/></svg>'],
+    more:  ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>', '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6.5" cy="6.5" r="3"/><circle cx="17.5" cy="6.5" r="3"/><circle cx="6.5" cy="17.5" r="3"/><circle cx="17.5" cy="17.5" r="3"/></svg>']
+  };
+  function item(k, label, url) {
+    var on = opts.active === k;
+    return '<a class="ft-nav-item tap ' + (on ? 'on' : '') + '" data-k="' + k + '" href="' + url + '"><span class="i">' + NAV_ICO[k][on ? 1 : 0] + '</span><span class="l">' + label + '</span></a>';
   }
   nav.innerHTML =
-    item('home', '🏠', FT.t('home'), 'dashboard.html') +
-    item('hist', '📅', FT.t('history'), 'historial.html') +
+    item('home', FT.t('home'), 'dashboard.html') +
+    item('money', FT.t('l_midinero'), 'midinero.html') +
     '<button class="ft-nav-plus tap" data-act="plus" aria-label="+">＋</button>' +
-    item('hogar', '👥', FT.t('household'), 'hogar.html') +
-    '<button class="ft-nav-item tap" data-act="more"><span class="i">⋯</span>' + FT.t('more') + '</button>';
+    item('hist', FT.t('history'), 'historial.html') +
+    '<button class="ft-nav-item tap" data-act="more"><span class="i">' + NAV_ICO.more[0] + '</span><span class="l">' + FT.t('more') + '</span></button>';
   document.body.appendChild(nav);
   nav.querySelectorAll('a[data-k]').forEach(function (a) {
     a.addEventListener('click', function (e) { e.preventDefault(); FT.go(a.getAttribute('href')); });
