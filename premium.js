@@ -659,11 +659,11 @@ FT.accountCoverage = function (accountId, amount) {
   if (!acct) return { ok: true, libre: 0, shortfall: 0, funds: [], fundsTotal: 0, emerg: 0 };
   var libre = FT.accountFree(acct), amt = parseFloat(amount) || 0;
   var shortfall = Math.max(0, +(amt - libre).toFixed(2));
-  var funds = FT.savingsFunds().filter(function (f) { return f.accountId === acct.id && (parseFloat(f.actual) || 0) > 0.004; })
+  var funds = FT.savingsFunds().filter(function (f) { return f.accountId != null && String(f.accountId) === String(acct.id) && (parseFloat(f.actual) || 0) > 0.004; })
     .map(function (f) { return { id: f.id, name: f.emoji + ' ' + f.name, actual: parseFloat(f.actual) || 0 }; })
     .sort(function (a, b) { return b.actual - a.actual; });
   var fundsTotal = funds.reduce(function (s, f) { return s + f.actual; }, 0);
-  var emerg = FT.emergencyAccountId() === acct.id ? FT.emergencyBalance() : 0;
+  var emerg = (FT.emergencyAccountId() != null && String(FT.emergencyAccountId()) === String(acct.id)) ? FT.emergencyBalance() : 0;
   return { ok: shortfall <= 0.005, libre: libre, shortfall: shortfall, funds: funds, fundsTotal: fundsTotal, emerg: emerg };
 };
 /** Traspaso: pasa `amount` de los fondos de Ahorro libre vinculados a la cuenta
