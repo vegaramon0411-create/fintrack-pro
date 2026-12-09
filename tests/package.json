@@ -1,0 +1,7 @@
+{
+  "name": "fintrack-pro-tests",
+  "private": true,
+  "description": "Pruebas jsdom de FinTrack Pro. No se despliegan (ver .vercelignore).",
+  "scripts": { "test": "node run.js" },
+  "devDependencies": { "jsdom": "^24.1.0" }
+}

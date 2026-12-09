@@ -62,7 +62,7 @@ function render() {
 
 document.addEventListener('ft:ready', function () {
   var t = function () { return FT.lang === 'es' ? 'Mi dinero' : 'My money'; };
-  var sh = FT.shell({ active: '', title: t() });
+  var sh = FT.shell({ active: 'money', title: t() });
   document.addEventListener('ft:langchange', function () { sh.setTitle(t()); render(); });
   document.addEventListener('ft:datachanged', render);
   render();

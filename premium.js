@@ -516,8 +516,10 @@ FT.reverseSavings = function (txId) {
 FT.emergencyBalance = function () { return FT.data().emergency || 0; };
 /** Cuenta a la que Emergencia está vinculada como apartado (Fase 3), o null
  *  si sigue siendo un pozo independiente (comportamiento de siempre). */
-FT.emergencyAccountId = function () { return FT.get(K.emergAccountId, null); };
-FT.setEmergencyAccountId = function (accountId) { FT.set(K.emergAccountId, accountId || null); FT._changed(); };
+// A1 (7-dic-2026): FT.set guarda un texto sin comillas ('c1') y FT.get lo lee con JSON.parse, que falla y devolvía null:
+// la emergencia quedaba vinculada (el libre de la cuenta bajaba) pero era invisible y no se podía desvincular. Se lee tolerante y se guarda como JSON.
+FT.emergencyAccountId = function () { var v = FT.getRaw(K.emergAccountId, null); if (v == null || v === '' || v === 'null') return null; try { return JSON.parse(v); } catch (e) { return v; } };
+FT.setEmergencyAccountId = function (accountId) { if (accountId == null || accountId === '') FT.del(K.emergAccountId); else FT.setRaw(K.emergAccountId, JSON.stringify(accountId)); FT._changed(); };
 /** Historial de emergencia — funde ft_emerg_hist + ft_emergency_history (legado), dedup por id. */
 FT.emergencyHist = function () {
   var a = FT.get(K.emergHist, []) || [];
@@ -657,11 +659,11 @@ FT.accountCoverage = function (accountId, amount) {
   if (!acct) return { ok: true, libre: 0, shortfall: 0, funds: [], fundsTotal: 0, emerg: 0 };
   var libre = FT.accountFree(acct), amt = parseFloat(amount) || 0;
   var shortfall = Math.max(0, +(amt - libre).toFixed(2));
-  var funds = FT.savingsFunds().filter(function (f) { return f.accountId === acct.id && (parseFloat(f.actual) || 0) > 0.004; })
+  var funds = FT.savingsFunds().filter(function (f) { return f.accountId != null && String(f.accountId) === String(acct.id) && (parseFloat(f.actual) || 0) > 0.004; })
     .map(function (f) { return { id: f.id, name: f.emoji + ' ' + f.name, actual: parseFloat(f.actual) || 0 }; })
     .sort(function (a, b) { return b.actual - a.actual; });
   var fundsTotal = funds.reduce(function (s, f) { return s + f.actual; }, 0);
-  var emerg = FT.emergencyAccountId() === acct.id ? FT.emergencyBalance() : 0;
+  var emerg = (FT.emergencyAccountId() != null && String(FT.emergencyAccountId()) === String(acct.id)) ? FT.emergencyBalance() : 0;
   return { ok: shortfall <= 0.005, libre: libre, shortfall: shortfall, funds: funds, fundsTotal: fundsTotal, emerg: emerg };
 };
 /** Traspaso: pasa `amount` de los fondos de Ahorro libre vinculados a la cuenta
@@ -716,12 +718,13 @@ FT.creditChecking = function (accountId, amount) {
 FT.accountEarmarked = function (accountId) {
   if (!accountId) return 0;
   var out = 0;
-  FT.savingsFunds().forEach(function (f) { if (f.accountId === accountId) out += parseFloat(f.actual) || 0; });
-  if (FT.emergencyAccountId() === accountId) out += FT.emergencyBalance();
+  var same = function (x) { return x != null && String(x) === String(accountId); };
+  FT.savingsFunds().forEach(function (f) { if (same(f.accountId)) out += parseFloat(f.actual) || 0; });
+  if (same(FT.emergencyAccountId())) out += FT.emergencyBalance();
   var hf = FT.hogarFondos();
-  if (hf.emerg && hf.emerg.accountId === accountId) out += parseFloat(hf.emerg.actual) || 0;
-  (hf.metas || []).forEach(function (m) { if (m.accountId === accountId) out += parseFloat(m.actual) || 0; });
-  FT.goals().forEach(function (g) { if (g.accountId === accountId) out += parseFloat(g.saved) || 0; }); // metas personales (apartados)
+  if (hf.emerg && same(hf.emerg.accountId)) out += parseFloat(hf.emerg.actual) || 0;
+  (hf.metas || []).forEach(function (m) { if (same(m.accountId)) out += parseFloat(m.actual) || 0; });
+  FT.goals().forEach(function (g) { if (same(g.accountId)) out += parseFloat(g.saved) || 0; }); // metas personales (apartados)
   return out;
 };
 /** "Libre en la cuenta" -- lo que NO está apartado en ningún fondo vinculado.
@@ -733,14 +736,22 @@ FT.accountTotal = function (account) { return FT.accountFree(account) + FT.accou
 /** Lista de {kind, id, name, actual} de todo lo que YA está vinculado a
  *  `accountId` -- para pintar el desglose "apartados" de una cuenta. */
 FT.accountVaults = function (accountId) {
-  var out = [];
-  FT.savingsFunds().forEach(function (f) { if (f.accountId === accountId) out.push({ kind: 'fund', id: f.id, name: f.emoji + ' ' + f.name, actual: parseFloat(f.actual) || 0 }); });
-  if (FT.emergencyAccountId() === accountId) out.push({ kind: 'emerg', id: null, name: '🛡️ ' + (FT.lang === 'es' ? 'Emergencia' : 'Emergency'), actual: FT.emergencyBalance() });
+  var out = [], same = function (x) { return x != null && accountId != null && String(x) === String(accountId); };
+  FT.savingsFunds().forEach(function (f) { if (same(f.accountId)) out.push({ kind: 'fund', id: f.id, name: f.emoji + ' ' + f.name, actual: parseFloat(f.actual) || 0 }); });
+  if (same(FT.emergencyAccountId())) out.push({ kind: 'emerg', id: null, name: '🛡️ ' + (FT.lang === 'es' ? 'Emergencia' : 'Emergency'), actual: FT.emergencyBalance() });
   var hf = FT.hogarFondos();
-  if (hf.emerg && hf.emerg.accountId === accountId) out.push({ kind: 'hogaremerg', id: null, name: '🛡️ ' + (FT.lang === 'es' ? 'Emergencia del hogar' : 'Household emergency'), actual: parseFloat(hf.emerg.actual) || 0 });
-  (hf.metas || []).forEach(function (m) { if (m.accountId === accountId) out.push({ kind: 'hogarmeta', id: m.id, name: '🎯 ' + m.nombre, actual: parseFloat(m.actual) || 0 }); });
-  FT.goals().forEach(function (g) { if (g.accountId === accountId) out.push({ kind: 'goal', id: g.id, name: (g.icon || '🎯') + ' ' + g.name, actual: parseFloat(g.saved) || 0 }); });
+  if (hf.emerg && same(hf.emerg.accountId)) out.push({ kind: 'hogaremerg', id: null, name: '🛡️ ' + (FT.lang === 'es' ? 'Emergencia del hogar' : 'Household emergency'), actual: parseFloat(hf.emerg.actual) || 0 });
+  (hf.metas || []).forEach(function (m) { if (same(m.accountId)) out.push({ kind: 'hogarmeta', id: m.id, name: '🎯 ' + m.nombre, actual: parseFloat(m.actual) || 0 }); });
+  FT.goals().forEach(function (g) { if (same(g.accountId)) out.push({ kind: 'goal', id: g.id, name: (g.icon || '🎯') + ' ' + g.name, actual: parseFloat(g.saved) || 0 }); });
   return out;
+};
+/** Desvincula un fondo de su cuenta desde cualquier pantalla: lo apartado vuelve al libre de esa cuenta (el total no cambia). kind: fund|emerg|goal|hogaremerg|hogarmeta */
+FT.unlinkVault = function (kind, id) {
+  if (kind === 'goal') return FT.linkGoal(id, null);
+  if (kind === 'hogaremerg' || kind === 'hogarmeta') return FT.unlinkHogarFondo(kind, id);
+  if (kind === 'emerg') { var ea = FT.emergencyAccountId(); if (ea == null) return false; var eb = FT.emergencyBalance(); if (eb && FT.checking().some(function (a) { return String(a.id) === String(ea); })) FT.creditChecking(ea, eb); FT.setEmergencyAccountId(null); return true; }
+  if (kind === 'fund') { var funds = FT.savingsFunds(), f = funds.find(function (x) { return x.id === id; }); if (!f || f.accountId == null) return false; var fa = f.accountId, fb = parseFloat(f.actual) || 0; if (fb && FT.checking().some(function (a) { return String(a.id) === String(fa); })) FT.creditChecking(fa, fb); var funds2 = FT.savingsFunds(), f2 = funds2.find(function (x) { return x.id === id; }); f2.accountId = null; FT.saveSavingsFunds(funds2); return true; }
+  return false;
 };
 
 /** Pantalla de gestión de cuentas de cheques -- compartida entre Hogar
@@ -945,20 +956,25 @@ function _openRenombrarCuenta(acct) {
 }
 function _deleteCuenta(acct) {
   var L = FT.lang === 'es', id = String(acct.id);
-  // Ningún saldo se pierde en silencio: con fondos vinculados (apartados) hay
-  // que desvincularlos primero, y solo se elimina una cuenta en $0.
-  if (FT.accountVaults(id).length) {
-    FT.toast(L ? 'Esta cuenta tiene fondos vinculados — desvincúlalos primero (Vincular un fondo)' : 'This account has linked funds — unlink them first (Link a fund)');
-    return;
-  }
+  // Solo se elimina una cuenta con libre en $0. Sus fondos vinculados (apartados) NO se pierden: se quedan con su dinero
+  // y solo dejan de estar dentro de esta cuenta (A1, 7-dic-2026: antes bloqueaba y dejaba referencias huérfanas).
   if (Math.abs(parseFloat(acct.amount) || 0) >= 0.005) {
     FT.toast(L ? 'Esta cuenta tiene saldo — cuádrala a $0 antes de eliminarla' : 'This account has a balance — set it to $0 before deleting it');
     return;
   }
-  FT.confirm(L ? '¿Eliminar «' + acct.name + '»?' : 'Delete "' + acct.name + '"?').then(function (ok) {
+  var vaults = FT.accountVaults(id);
+  var msg = L ? '¿Eliminar «' + _escH(acct.name) + '»?' : 'Delete "' + _escH(acct.name) + '"?';
+  if (vaults.length) msg += L ? '<br><br>Sus fondos vinculados (' + vaults.map(function (v) { return _escH(v.name); }).join(', ') + ') se quedan con su dinero; solo dejan de estar dentro de esta cuenta.' : '<br><br>Its linked funds (' + vaults.map(function (v) { return _escH(v.name); }).join(', ') + ') keep their money; they just stop being inside this account.';
+  FT.confirm(msg).then(function (ok) {
     if (!ok) return;
     var fresh = FT.checking().find(function (a) { return String(a.id) === id; });
-    if (!fresh || Math.abs(parseFloat(fresh.amount) || 0) >= 0.005 || FT.accountVaults(id).length) { FT.toast(L ? 'Esta cuenta ya no está en $0 o sin vínculos' : 'This account is no longer at $0 or unlinked'); return; }
+    if (!fresh || Math.abs(parseFloat(fresh.amount) || 0) >= 0.005) { FT.toast(L ? 'Esta cuenta ya no está en $0' : 'This account is no longer at $0'); return; }
+    // quitar vínculos SIN mover dinero: el saldo de cada fondo queda igual
+    var funds = FT.savingsFunds(), fch = false; funds.forEach(function (f) { if (f.accountId != null && String(f.accountId) === id) { f.accountId = null; fch = true; } }); if (fch) FT.saveSavingsFunds(funds);
+    if (FT.emergencyAccountId() != null && String(FT.emergencyAccountId()) === id) FT.setEmergencyAccountId(null);
+    var goals = FT.goals(), gch = false; goals.forEach(function (g) { if (g.accountId != null && String(g.accountId) === id) { g.accountId = null; gch = true; } }); if (gch) FT.saveGoals(goals);
+    var hf = FT.hogarFondos(), hch = false; if (hf.emerg && hf.emerg.accountId != null && String(hf.emerg.accountId) === id) { hf.emerg.accountId = null; hch = true; } (hf.metas || []).forEach(function (m) { if (m.accountId != null && String(m.accountId) === id) { m.accountId = null; hch = true; } }); if (hch) FT.saveHogarFondos(hf, { noStamp: true });
+    var recs = FT.recurring(), rch = false; recs.forEach(function (r) { if (r.checkingAccountId != null && String(r.checkingAccountId) === id) { r.checkingAccountId = null; rch = true; } if (r.accountId != null && String(r.accountId) === id) { r.accountId = null; rch = true; } }); if (rch) FT.set(K.recurring, recs);
     FT.saveChecking(FT.checking().filter(function (a) { return String(a.id) !== id; }));
     var uD = FT.user(); if (uD.defaultAccountId && String(uD.defaultAccountId) === id) { uD.defaultAccountId = null; FT.saveUser(uD); }
     FT.toast(L ? 'Eliminada' : 'Deleted');
@@ -1212,7 +1228,7 @@ function _openVincularFondo(acct, isHogar) {
   }
   function rowHtml(v, isLinked) {
     return '<div style="display:flex;align-items:center;gap:8px;padding:9px;background:var(--sunk);border-radius:10px;margin-bottom:6px">' +
-      '<div style="flex:1;min-width:0;font-size:12px;font-weight:700">' + v.name + '<div style="font-size:10px;color:var(--text3);font-weight:600">' + FT.money(v.actual, { cents: true }) + '</div></div>' +
+      '<div style="flex:1;min-width:0;font-size:12px;font-weight:700">' + _escH(v.name) + '<div style="font-size:10px;color:var(--text3);font-weight:600">' + FT.money(v.actual, { cents: true }) + '</div></div>' +
       '<button type="button" data-link="' + v.kind + '|' + (v.id || '') + '" data-mode="' + (isLinked ? 'off' : 'on') + '" style="padding:6px 10px;border-radius:8px;border:1.5px solid ' + (isLinked ? 'var(--red)' : 'var(--g-main)') + ';background:' + (isLinked ? 'var(--red-dim)' : 'var(--g-light)') + ';color:' + (isLinked ? 'var(--red)' : 'var(--g-dark)') + ';font-family:inherit;font-size:10.5px;font-weight:800;cursor:pointer">' + (isLinked ? (L ? 'Desvincular' : 'Unlink') : (L ? 'Vincular' : 'Link')) + '</button>' +
     '</div>';
   }
@@ -3601,7 +3617,7 @@ function openEntry(type, preset) {
   if (realType === 'ingreso' && myAccts.length) {
     extra += '<div class="ft-field"><label>' + (es ? '¿A qué cuenta llega? (opcional)' : 'Which account does it land in? (optional)') + '</label><select id="eAcctIn"><option value="">' + (es ? 'Ninguna' : 'None') + '</option>' + myAccts.map(function (a) { return '<option value="' + a.id + '">' + a.name + ' (' + FT.money(FT.accountFree(a), { cents: true }) + ')</option>'; }).join('') + '</select></div>';
   }
-  if (FT.hogarConnected() && (realType === 'gasto' || realType === 'inversion' || (realType === 'suscripcion' && !isServ))) {
+  if ((FT.hogarConnected() || hogarAccts.length) && (realType === 'gasto' || realType === 'inversion' || (realType === 'suscripcion' && !isServ))) {
     extra += '<div class="ft-field"><label>' + (es ? 'Es para' : 'For') + '</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button type="button" id="ePers" class="tap" style="padding:9px;border-radius:10px;border:1.5px solid var(--g-main);background:var(--g-light);color:var(--g-dark);font-weight:800;font-family:var(--ui-font)">👤 ' + (es ? 'Personal' : 'Personal') + '</button><button type="button" id="eHog" class="tap" style="padding:9px;border-radius:10px;border:1px solid var(--hair);background:var(--sunk);color:var(--text2);font-weight:800;font-family:var(--ui-font)">🏠 ' + (es ? 'Hogar' : 'Household') + '</button></div></div>';
     if (canDeductAcct) {
       // Conjunta primero (grupo aparte, es la sugerencia/default -- no
@@ -4720,7 +4736,7 @@ var I18N = {
     save: 'Guardar', cancel: 'Cancelar', delete: 'Eliminar', edit: 'Editar', close: 'Cerrar', confirm: 'Confirmar',
     help: 'Ayuda', logout: 'Cerrar sesión', language: 'Idioma',
     automations_done: 'Movimientos automáticos al día',
-    money_group_your: 'Tu dinero', money_group_debts: 'Deudas y pagos', money_group_input: 'Entrada de datos',
+    more_group_review: 'Revisar', money_group_your: 'Tu dinero', money_group_debts: 'Deudas y pagos', money_group_input: 'Entrada de datos',
     money_group_analysis: 'Análisis', money_group_account: 'Cuenta',
     l_ahorro: 'Ahorro libre', l_emergencia: 'Fondo de emergencia', l_inversiones: 'Inversiones', l_metas: 'Metas', l_midinero: 'Mi dinero',
     l_deudas: 'Deudas', l_suscripciones: 'Suscripciones', l_servicios: 'Servicios', l_recurrentes: 'Recurrentes',
@@ -4734,7 +4750,7 @@ var I18N = {
     save: 'Save', cancel: 'Cancel', delete: 'Delete', edit: 'Edit', close: 'Close', confirm: 'Confirm',
     help: 'Help', logout: 'Log out', language: 'Language',
     automations_done: 'Automatic entries caught up',
-    money_group_your: 'Your money', money_group_debts: 'Debts & payments', money_group_input: 'Data entry',
+    more_group_review: 'Review', money_group_your: 'Your money', money_group_debts: 'Debts & payments', money_group_input: 'Data entry',
     money_group_analysis: 'Analysis', money_group_account: 'Account',
     l_ahorro: 'Free savings', l_emergencia: 'Emergency fund', l_inversiones: 'Investments', l_metas: 'Goals', l_midinero: 'My money',
     l_deudas: 'Debts', l_suscripciones: 'Subscriptions', l_servicios: 'Utilities', l_recurrentes: 'Recurring',
@@ -4783,7 +4799,7 @@ html,body{margin:0;padding:0;}
 body{font-family:var(--ui-font);background:#EDEEF1;color:var(--ink);-webkit-text-size-adjust:100%;}
 body.ft-ready .ft-app{background:var(--white);}
 .ft-app{max-width:var(--ft-appw);margin:0 auto;background:var(--white);min-height:100vh;position:relative;box-shadow:0 0 0 1px rgba(20,20,30,.04);}
-.ft-page{padding:22px 18px 104px;}
+.ft-page{padding:22px 18px 116px;}
 .ft-num{font-family:var(--round-font);font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:-.4px;}
 input,select,textarea{font-size:16px;font-family:var(--ui-font);}
 .tap{transition:transform .16s ease;}
@@ -4884,14 +4900,15 @@ button{font-family:var(--ui-font);}
 .ft-btn-ghost{background:var(--sunk);border:1.5px solid var(--hair);color:var(--ink);}
 
 /* MENÚ INFERIOR (§4.9) */
-.ft-nav{position:fixed;left:0;right:0;bottom:0;max-width:var(--ft-appw);margin:0 auto;display:flex;align-items:center;justify-content:space-around;padding:9px 14px calc(9px + env(safe-area-inset-bottom));background:var(--white);border-top:1px solid var(--hair);z-index:80;}
-.ft-fab{position:fixed;right:calc(50% - var(--ft-appw)/2 + 18px);bottom:calc(88px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,var(--g-dark),var(--g-main));display:grid;place-items:center;font-size:23px;box-shadow:0 8px 20px rgba(15,81,50,.35);cursor:pointer;border:none;z-index:60;color:#fff;padding:0;}
+.ft-nav{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));max-width:calc(var(--ft-appw) - 24px);margin:0 auto;display:flex;align-items:center;gap:2px;padding:6px;border-radius:999px;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.9);box-shadow:0 10px 30px -8px rgba(17,19,24,.22),0 1px 0 rgba(255,255,255,.9) inset,0 0 0 .5px rgba(17,19,24,.08);z-index:80;}
+.ft-fab{position:fixed;right:calc(50% - var(--ft-appw)/2 + 18px);bottom:calc(104px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,var(--g-dark),var(--g-main));display:grid;place-items:center;font-size:23px;box-shadow:0 8px 20px rgba(15,81,50,.35);cursor:pointer;border:none;z-index:60;color:#fff;padding:0;}
 @media(max-width:479px){.ft-fab{right:18px;}}
 .ft-fab-badge{position:absolute;top:-3px;right:-3px;background:var(--red);color:#fff;font-size:9px;font-weight:800;width:17px;height:17px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--white);}
-.ft-nav-item{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;font-weight:800;color:var(--text3);cursor:pointer;background:none;border:none;text-decoration:none;}
-.ft-nav-item.on{color:var(--g-main);}
-.ft-nav-item .i{font-size:19px;line-height:1;}
-.ft-nav-plus{width:52px;height:52px;border-radius:50%;margin-top:-24px;flex-shrink:0;display:grid;place-items:center;font-size:26px;color:#fff;cursor:pointer;background:linear-gradient(135deg,var(--g-dark),var(--g-main));box-shadow:0 12px 24px -8px rgba(15,81,50,.6);border:3px solid #fff;}
+.ft-nav-item{flex:1;min-width:0;height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-family:-apple-system,"SF Pro Text","SF Pro Display",BlinkMacSystemFont,"Inter","Helvetica Neue",Arial,sans-serif;font-size:10.5px;font-weight:500;letter-spacing:-.1px;color:#3C3C43;cursor:pointer;background:none;border:none;border-radius:999px;text-decoration:none;transition:background .18s ease;}
+.ft-nav-item.on{background:rgba(118,118,128,.14);color:#000;font-weight:600;}
+.ft-nav-item .l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;padding:0 2px;}
+.ft-nav-item .i{width:24px;height:24px;display:block;line-height:0;}.ft-nav-item .i svg{width:24px;height:24px;display:block;}
+.ft-nav-plus{width:48px;height:48px;margin:0 4px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;font-size:26px;line-height:1;color:#fff;cursor:pointer;background:linear-gradient(135deg,var(--g-dark),var(--g-main));box-shadow:0 8px 18px -6px rgba(15,81,50,.55);border:none;}
 
 /* OVERLAYS: modal + hoja inferior — encabezado y pie FIJOS, solo el centro hace scroll */
 .ft-overlay{position:fixed;inset:0;background:rgba(15,17,24,.42);z-index:200;display:flex;opacity:0;transition:opacity .2s ease;}
@@ -5306,11 +5323,28 @@ function _editTxDetail(tx) {
       : '<div class="ft-field"><label>' + (es ? 'Tipo de ingreso' : 'Income type') + '</label><select id="etKind">' +
         (tx.incomeKind === 'cheque' ? ['cheque', 'extra', 'venta'] : ['extra', 'venta']).map(function (k) { return '<option value="' + k + '"' + (k === curKind ? ' selected' : '') + '>' + kindNames[k] + '</option>'; }).join('') + '</select></div>';
   }
+  // A2 (7-dic-2026): categoría, cuenta y ámbito también se pueden cambiar. La cuenta solo en movimientos que la mueven por sí mismos
+  // (no cheques con su fila, aportes de un cheque, transferencias, coberturas ni abonos pagados desde un fondo).
+  var EDIT_CATS = ['🛒 Supermercado', '🍔 Restaurantes', '💊 Salud', '⛽ Gasolina', '🏠 Renta / Hipoteca', '📱 Teléfono/Internet', '🎬 Entretenimiento', '👕 Ropa', '✈️ Viajes', '🔧 Mantenimiento', '📦 Otros'];
+  var isSpend = tx.type === 'gasto' || tx.type === 'suscripcion' || tx.type === 'hipoteca';
+  var hasChequeRowE = tx.type === 'ingreso' && FT.cheques().some(function (c) { return String(c.txId) === String(tx.id); });
+  var acctEditable = (isSpend || (tx.type === 'ingreso' && tx.incomeKind !== 'cobertura' && !hasChequeRowE)) && !tx.chequeId && !tx.cobId && !tx.fundSource && !tx.aporteManual && !tx.fromRef;
+  var jointA = FT.checking().filter(function (a) { return a.hogar; }), myA = FT.checking().filter(function (a) { return !a.hogar; });
+  var scopeEditable = (isSpend || tx.type === 'inversion') && (FT.hogarConnected() || jointA.length) && !tx._partner;
+  var curCat = tx.cat || '';
+  var catHtml = isSpend ? '<div class="ft-field"><label>' + (es ? 'Categoría' : 'Category') + '</label><select id="etCat">' + (EDIT_CATS.indexOf(curCat) < 0 && curCat ? '<option selected>' + _escH(curCat) + '</option>' : '') + EDIT_CATS.map(function (k) { return '<option' + (k === curCat ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></div>' : '';
+  var optA = function (a) { return '<option value="' + _escH(a.id) + '"' + (String(a.id) === String(tx.checkingAccountId) ? ' selected' : '') + '>' + _escH(a.name) + ' (' + FT.money(FT.accountFree(a), { cents: true }) + ')</option>'; };
+  var acctHtml = acctEditable && (myA.length || jointA.length) ? '<div class="ft-field"><label>' + (tx.type === 'ingreso' ? (es ? '¿A qué cuenta llegó?' : 'Which account did it land in?') : (es ? '¿De qué cuenta se pagó?' : 'Paid from which account?')) + '</label><select id="etAcct"><option value="">' + (es ? 'Ninguna (efectivo / sin registrar)' : 'None (cash / untracked)') + '</option>' +
+    (myA.length ? '<optgroup label="' + (es ? 'Mis cuentas' : 'My accounts') + '">' + myA.map(optA).join('') + '</optgroup>' : '') + (jointA.length ? '<optgroup label="' + (es ? 'Cuentas del hogar' : 'Household accounts') + '">' + jointA.map(optA).join('') + '</optgroup>' : '') + '</select>' +
+    '<p style="font-size:10px;color:var(--text3);margin-top:4px">' + (es ? 'Si cambias la cuenta, el dinero regresa a la anterior y sale de la nueva.' : 'If you change the account, the money goes back to the old one and comes out of the new one.') + '</p></div>' : '';
+  var scopeHtml = scopeEditable ? '<div class="ft-field"><label>' + (es ? 'Es para' : 'For') + '</label><select id="etScope"><option value="p"' + (tx.hogar === true ? '' : ' selected') + '>👤 ' + (es ? 'Personal' : 'Personal') + '</option><option value="h"' + (tx.hogar === true ? ' selected' : '') + '>🏠 ' + (es ? 'Hogar' : 'Household') + '</option></select>' +
+    '<p style="font-size:10px;color:var(--text3);margin-top:4px">' + (es ? 'Hogar: cuenta en el gasto de la casa y lo ve tu pareja; no suma a tus gastos personales.' : 'Household: counts in the home spending and your partner sees it; it does not add to your personal spending.') + '</p></div>' : '';
   FT.modal({
     title: es ? 'Editar registro' : 'Edit entry',
     html: '<div class="ft-field"><label>' + (es ? 'Descripción' : 'Description') + '</label><input id="etDesc" value="' + (tx.desc || '').replace(/"/g, '&quot;') + '"></div>' + kindHtml +
       '<div class="ft-field"><label>' + (es ? 'Monto' : 'Amount') + '</label><input id="etAmount" type="number" step="0.01" value="' + tx.amount + '"></div>' +
       '<div class="ft-field"><label>' + (es ? 'Fecha' : 'Date') + '</label><input id="etDate" type="date" value="' + tx.date + '"></div>' +
+      catHtml + acctHtml + scopeHtml +
       '<div class="ft-field"><label>' + (es ? 'Nota' : 'Note') + '</label><input id="etNote" value="' + (tx.note || '').replace(/"/g, '&quot;') + '"></div>',
     onSave: function (body) {
       var d0 = FT.data();
@@ -5341,7 +5375,14 @@ function _editTxDetail(tx) {
         if (i >= 0) {
           var oldTx = d.transactions[i];
           var newAmount = newAmt0;
-          if (oldTx.checkingAccountId) {
+          var acctSel = body.querySelector('#etAcct'), newAcct = acctSel ? (acctSel.value || null) : (oldTx.checkingAccountId || null);
+          var acctChanged = !!acctSel && String(newAcct || '') !== String(oldTx.checkingAccountId || '');
+          var credits = oldTx.type === 'ingreso';   // un ingreso ACREDITA su cuenta; un gasto la descuenta
+          if (acctChanged) {
+            // regresa el movimiento viejo a la cuenta anterior (si ya la había movido) y aplica el nuevo en la nueva cuenta
+            if (oldTx.checkingAccountId && !oldTx.acctPending) { var oa = parseFloat(oldTx.amount) || 0; if (oldTx.acctCredited) FT.deductChecking(oldTx.checkingAccountId, oa); else FT.creditChecking(oldTx.checkingAccountId, oa); }
+            if (newAcct && !willFuture) { if (credits) FT.creditChecking(newAcct, newAmount); else FT.deductChecking(newAcct, newAmount, newDate0); }
+          } else if (oldTx.checkingAccountId) {
             var oldAmt = parseFloat(oldTx.amount) || 0, moved = !oldTx.acctPending;
             if (moved && willFuture) {
               // pasa a pendiente: devolver el movimiento viejo a la cuenta
@@ -5368,6 +5409,9 @@ function _editTxDetail(tx) {
             note: body.querySelector('#etNote').value.trim()
           });
           if (kindSel && kindSel.value) dd.transactions[j].incomeKind = kindSel.value;
+          var catSel = body.querySelector('#etCat'); if (catSel && catSel.value) dd.transactions[j].cat = catSel.value;
+          var scopeSel = body.querySelector('#etScope'); if (scopeSel) { if (scopeSel.value === 'h') dd.transactions[j].hogar = true; else delete dd.transactions[j].hogar; }
+          if (acctChanged) { if (newAcct) { dd.transactions[j].checkingAccountId = newAcct; if (credits) dd.transactions[j].acctCredited = true; else delete dd.transactions[j].acctCredited; } else { delete dd.transactions[j].checkingAccountId; delete dd.transactions[j].acctCredited; delete dd.transactions[j].acctPending; } }
           if (willFuture) { dd.transactions[j].pendiente = true; if (dd.transactions[j].checkingAccountId) dd.transactions[j].acctPending = true; }
           else { delete dd.transactions[j].pendiente; delete dd.transactions[j].acctPending; }
           FT.saveData(dd);
@@ -5408,10 +5452,11 @@ FT.back = function (fallback) {
    14 · SHELL — header + menú inferior + hoja "Más"
    ───────────────────────────────────────────────────────────────────────── */
 var MORE_GROUPS = [
-  { key: 'money_group_your', items: [['l_midinero', 'midinero.html', '🏦'], ['l_ahorro', 'ahorro.html', '💵'], ['l_emergencia', 'emergencia.html', '🛡️'], ['l_inversiones', 'inversiones.html', '🏦'], ['l_metas', 'metas.html', '🎯']] },
+  { key: 'more_group_review', items: [['household', 'hogar.html', '👥'], ['l_analisis', 'analisis.html', '📈']] },
+  { key: 'money_group_your', items: [['l_ahorro', 'ahorro.html', '💵'], ['l_emergencia', 'emergencia.html', '🛡️'], ['l_inversiones', 'inversiones.html', '🏦'], ['l_metas', 'metas.html', '🎯']] },
   { key: 'money_group_debts', items: [['l_deudas', 'deudas.html', '💳'], ['l_suscripciones', 'suscripciones.html', '🔄'], ['l_servicios', 'servicios.html', '🏠'], ['l_recurrentes', 'recurrentes.html', '♻️']] },
   { key: 'money_group_input', items: [['l_scanner', 'scanner.html', '📷'], ['l_importar', 'importar.html', '📥']] },
-  { key: 'money_group_analysis', items: [['l_analisis', 'analisis.html', '📈'], ['l_reporte', 'reporte.html', '📄'], ['l_asistente', 'asistente.html', '💬']] },
+  { key: 'money_group_analysis', items: [['l_reporte', 'reporte.html', '📄'], ['l_asistente', 'asistente.html', '💬']] },
   { key: 'money_group_account', items: [['l_perfil', 'perfil.html', '👤'], ['l_config', 'config.html', '⚙️'], ['l_saldos', 'onboarding.html', '🧮']] }
 ];
 
@@ -5509,15 +5554,22 @@ FT.shell = function (opts) {
   // NAV
   var nav = document.createElement('nav');
   nav.className = 'ft-nav';
-  function item(k, ico, label, url) {
-    return '<a class="ft-nav-item tap ' + (opts.active === k ? 'on' : '') + '" data-k="' + k + '" href="' + url + '"><span class="i">' + ico + '</span>' + label + '</a>';
+  var NAV_ICO = {
+    home:  ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 3.8l8.5 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-4v-6h-6v6H5A1.5 1.5 0 0 1 3.5 19z"/></svg>', '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M11.1 3.1a1.5 1.5 0 0 1 1.8 0l8 6.3c.4.3.6.7.6 1.2V19a2 2 0 0 1-2 2h-3.7a.8.8 0 0 1-.8-.8V15a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5.2a.8.8 0 0 1-.8.8H4.5a2 2 0 0 1-2-2v-8.4c0-.5.2-.9.6-1.2z"/></svg>'],
+    money: ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/><path d="M16 14.5h2"/><path d="M6 6l9-2.5 1.2 2.5"/></svg>', '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 6 15.1 3.4a1 1 0 0 1 1.1.5L17 6z"/><path fill="currentColor" fill-rule="evenodd" d="M6 6.5h12a3 3 0 0 1 3 3V9H3v.5a3 3 0 0 1 3-3zM3 10.5h18V16a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm13 3.25a.75.75 0 0 0 0 1.5h2a.75.75 0 0 0 0-1.5z"/></svg>'],
+    hist:  ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20"/><circle cx="4.3" cy="6.5" r=".6" fill="currentColor"/><circle cx="4.3" cy="12" r=".6" fill="currentColor"/><circle cx="4.3" cy="17.5" r=".6" fill="currentColor"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20"/><circle cx="4.3" cy="6.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.3" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.3" cy="17.5" r="1.3" fill="currentColor" stroke="none"/></svg>'],
+    more:  ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>', '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6.5" cy="6.5" r="3"/><circle cx="17.5" cy="6.5" r="3"/><circle cx="6.5" cy="17.5" r="3"/><circle cx="17.5" cy="17.5" r="3"/></svg>']
+  };
+  function item(k, label, url) {
+    var on = opts.active === k;
+    return '<a class="ft-nav-item tap ' + (on ? 'on' : '') + '" data-k="' + k + '" href="' + url + '"><span class="i">' + NAV_ICO[k][on ? 1 : 0] + '</span><span class="l">' + label + '</span></a>';
   }
   nav.innerHTML =
-    item('home', '🏠', FT.t('home'), 'dashboard.html') +
-    item('hist', '📅', FT.t('history'), 'historial.html') +
+    item('home', FT.t('home'), 'dashboard.html') +
+    item('money', FT.t('l_midinero'), 'midinero.html') +
     '<button class="ft-nav-plus tap" data-act="plus" aria-label="+">＋</button>' +
-    item('hogar', '👥', FT.t('household'), 'hogar.html') +
-    '<button class="ft-nav-item tap" data-act="more"><span class="i">⋯</span>' + FT.t('more') + '</button>';
+    item('hist', FT.t('history'), 'historial.html') +
+    '<button class="ft-nav-item tap" data-act="more"><span class="i">' + NAV_ICO.more[0] + '</span><span class="l">' + FT.t('more') + '</span></button>';
   document.body.appendChild(nav);
   nav.querySelectorAll('a[data-k]').forEach(function (a) {
     a.addEventListener('click', function (e) { e.preventDefault(); FT.go(a.getAttribute('href')); });
@@ -5711,7 +5763,7 @@ FT.balanceScreen = function (opts) {
     var linkAcct = linkAcctId ? FT.checking().find(function (a) { return String(a.id) === String(linkAcctId); }) : null;
     var linkWarn = '';
     if (linkAcct) {
-      hero += '<div class="sub" style="margin-top:8px">💵 ' + (L ? 'Dentro de ' : 'Inside ') + linkAcct.name + '</div>';
+      hero += '<div class="sub" style="margin-top:8px">🔗 ' + (L ? 'Vinculado a ' : 'Linked to ') + '<b>' + _escH(linkAcct.name) + '</b> · <button type="button" class="tap" data-unlink="1" style="border:none;background:none;padding:0;font:inherit;font-weight:800;color:inherit;text-decoration:underline;cursor:pointer">' + (L ? 'Desvincular' : 'Unlink') + '</button></div>';
       if (FT.accountFree(linkAcct) < -0.004) {
         linkWarn = '<div style="background:var(--amber-bg,#FFF3DF);border-radius:14px;padding:11px 12px;margin:0 0 12px;font-size:12px;color:var(--text2)"><b style="color:var(--amber,#B7700F)">' +
           linkAcct.name + ' ' + (L ? 'tiene disponible ' : 'has an available balance of ') + FT.money(FT.accountFree(linkAcct), { cents: true }) + '</b><br>' +
@@ -5749,6 +5801,8 @@ FT.balanceScreen = function (opts) {
     mount.querySelectorAll('[data-x]').forEach(function (el) { el.onclick = function () { el.getAttribute('data-x') === 'goal' ? explainGoal() : explainBal(); }; });
     mount.querySelectorAll('[data-a]').forEach(function (el) { el.onclick = function () { var a = el.getAttribute('data-a'); a === 'rec' ? openRec() : openMove(a); }; });
     mount.querySelectorAll('[data-mv]').forEach(function (el) { el.onclick = function () { openDetail(el.getAttribute('data-mv')); }; });
+    var unl = mount.querySelector('[data-unlink]');
+    if (unl) unl.onclick = function () { FT.confirm(L ? '¿Desvincular de «' + _escH(linkAcct.name) + '»? Lo apartado vuelve a contar como libre en esa cuenta; tu total no cambia.' : 'Unlink from "' + _escH(linkAcct.name) + '"? The set-aside money goes back to free in that account; your total does not change.').then(function (ok) { if (!ok) return; FT.unlinkVault(E ? 'emerg' : 'fund', E ? null : activeFundId); FT.toast(L ? 'Desvinculado' : 'Unlinked'); render(); }); };
     mount.querySelectorAll('[data-rec]').forEach(function (el) { el.onclick = function () { openRecDetail(el.getAttribute('data-rec')); }; });
     mount.querySelectorAll('[data-go]').forEach(function (el) { el.onclick = function () { FT.go(el.getAttribute('data-go')); }; });
     mount.querySelectorAll('[data-cuadrar]').forEach(function (el) { el.onclick = function () { var a = FT.checking().find(function (x) { return String(x.id) === el.getAttribute('data-cuadrar'); }); if (a) _openAjusteSaldoCuenta(a); }; });
