@@ -625,7 +625,7 @@ async function chSend(preset) {
   var file = CH.file;
   if (!text && !file) return;
   if (!FT.isPremium()) { FT.showUpgradeModal(); return; }
-  if (FT.creditsLeft() <= 0) { CH.err = es() ? 'Usaste tus análisis de este mes. Vuelve el próximo mes o compra créditos extra.' : 'You used up this month\'s analyses. Come back next month or buy extra credits.'; chRender(); FT.showUpgradeModal(); return; }
+  // El chat es libre (sin créditos). PENDIENTE antes de vender: definir cómo acotar el costo de la IA.
   CH.err = null; CH.sending = true; CH.file = null;
   FT.chatAppend('user', (file ? '📎 ' + file.name + (text ? ' — ' : '') : '') + text);
   if (ta) ta.value = '';
@@ -645,7 +645,6 @@ async function chSend(preset) {
       if (CH.prop) CH.prop.rows = CH.prop.rows.concat(out.rows); // lo anterior sin confirmar se conserva
       else CH.prop = { rows: out.rows, acctId: chDefaultAcct() };
     }
-    FT.useCredit();
   } catch (e) {
     CH.err = (e && e.message && /archivo|file|PDF|MB|Solo acepto/.test(e.message)) ? e.message
       : (es() ? 'No pude conectar con el Asistente. Revisa tu conexión e intenta de nuevo — no se gastó ningún crédito.' : "I couldn't reach the Assistant. Check your connection and try again — no credit was used.");
