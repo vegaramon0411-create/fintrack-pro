@@ -89,6 +89,8 @@
 .ch-sc{border:1.5px solid var(--border);background:var(--off);border-radius:9px;padding:5px 7px;font-size:14px;cursor:pointer;line-height:1;font-family:inherit;}
 .ch-sc.onh{border-color:var(--g-main);background:var(--g-light);}
 .ch-sc.onp{border-color:var(--blue);background:var(--blu-dim);}
+.ch-sc.sug{border-style:dashed;opacity:.6;}
+.ch-hint{font-size:11.5px;color:var(--text2);background:var(--g-light);border-radius:9px;padding:7px 10px;margin:8px 0;line-height:1.4;}
 .ch-x{border:0;background:transparent;font-size:15px;color:var(--text3);cursor:pointer;padding:4px 6px;font-family:inherit;}
 .ch-tag{display:inline-block;font-size:10px;font-weight:700;background:var(--amb-dim);color:#8a5a00;border-radius:6px;padding:1px 6px;margin-left:5px;}
 .ch-edit{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 0 10px;}
@@ -489,6 +491,22 @@ function chCatIdx(key) {
   }
   return CH_CATS.length - 1;
 }
+/* ── Casa o Personal: la app aprende por comercio y sugiere por categoría ──
+   Lo que el usuario confirma al guardar se recuerda por comercio (ft_merchant_scope). La primera vez se sugiere por categoría.
+   Una sugerencia NUNCA se guarda sola: siempre se ve en la lista y se puede cambiar con un toque. */
+var CH_HOGAR_CATS = { Supermercado: true, Renta: true, Gasolina: true, Telefono: true, Mantenimiento: true, Restaurantes: false, Ropa: false, Entretenimiento: false, Viajes: false };
+var CH_NOISE = { tst: 1, sq: 1, pp: 1, paypal: 1, pos: 1, debit: 1, purchase: 1, card: 1, the: 1, and: 1, inc: 1, llc: 1, ach: 1, web: 1, online: 1 };
+function chMerchantKey(desc) {
+  var w = String(desc || '').toLowerCase().replace(/[^a-z]+/g, ' ').split(' ').filter(function (x) { return x.length > 2 && !CH_NOISE[x]; });
+  return w.slice(0, 2).join(' ');
+}
+function chScopeMemory() { var m = FT.get('ft_merchant_scope', {}); return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {}; }
+function chLearnScope(rows) {
+  var m = chScopeMemory(), n = 0;
+  rows.forEach(function (r) { var k = chMerchantKey(r.desc); if (k && r.type === 'gasto' && typeof r.hogar === 'boolean') { m[k] = r.hogar; n++; } });
+  var keys = Object.keys(m); if (keys.length > 600) keys.slice(0, keys.length - 600).forEach(function (k) { delete m[k]; });
+  if (n) FT.set('ft_merchant_scope', m);
+}
 /** Fecha real del calendario y en un rango razonable (2 años atrás a 1 adelante). */
 function chValidDate(s) {
   var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); if (!m) return false;
@@ -553,7 +571,12 @@ function chNormRow(r, fromFile) {
   if (refund) type = 'ingreso';
   var hogar = false;
   if (FT.hogarConnected()) hogar = r.hogar === true ? true : (r.hogar === false ? false : null);
-  var row = { desc: String(r.desc || r.merchant || (es() ? 'Sin descripción' : 'No description')).slice(0, 80), amount: amount, date: date, type: type, cat: chCatIdx(r.cat || r.category), hogar: hogar, skip: false, dup: false };
+  var row = { desc: String(r.desc || r.merchant || (es() ? 'Sin descripción' : 'No description')).slice(0, 80), amount: amount, date: date, type: type, cat: chCatIdx(r.cat || r.category), hogar: hogar, skip: false, dup: false, sug: null };
+  if (type === 'gasto' && hogar === null && FT.hogarConnected()) {
+    var mem = chScopeMemory(), mk = chMerchantKey(row.desc);
+    if (mk && typeof mem[mk] === 'boolean') { row.hogar = mem[mk]; row.sug = 'mem'; }
+    else { var ck = CH_CATS[row.cat][0]; if (typeof CH_HOGAR_CATS[ck] === 'boolean') { row.hogar = CH_HOGAR_CATS[ck]; row.sug = 'cat'; } }
+  }
   // Un ingreso leído de un estado de cuenta (nómina, depósitos) podría duplicar un cheque ya registrado: queda omitido hasta que el usuario lo active.
   if ((fromFile && type === 'ingreso') || refund) row.skip = true;
   var key = row.desc.toLowerCase().slice(0, 8);
@@ -674,11 +697,12 @@ function chPropHTML() {
   }
   P.rows.forEach(function (r, i) {
     h += '<div class="ch-row' + (r.skip ? ' skip' : '') + '"><div class="ch-main"><div class="ch-d">' + chEsc(r.desc) + (r.dup ? '<span class="ch-tag">' + (L ? 'ya existe' : 'exists') + '</span>' : '') + '</div>' +
-      '<div class="ch-meta">' + chEsc(FT.date(r.date)) + ' · ' + chEsc(chCatLabel(r.cat)) + (r.type === 'ingreso' ? ' · ' + (L ? 'ingreso' : 'income') : '') + (r.date > FT.todayISO() ? ' · ⏳ ' + (L ? 'pendiente (fecha futura)' : 'pending (future date)') : '') + '</div></div>' +
+      '<div class="ch-meta">' + chEsc(FT.date(r.date)) + ' · ' + chEsc(chCatLabel(r.cat)) + (r.type === 'ingreso' ? ' · ' + (L ? 'ingreso' : 'income') : '') + (r.sug ? ' · ' + (r.sug === 'mem' ? (L ? 'recordado' : 'remembered') : (L ? 'sugerido' : 'suggested')) : '') + (r.date > FT.todayISO() ? ' · ⏳ ' + (L ? 'pendiente (fecha futura)' : 'pending (future date)') : '') + '</div></div>' +
       '<div class="ch-amt' + (r.type === 'ingreso' ? ' in' : '') + '">' + (r.type === 'ingreso' ? '+' : '−') + chEsc(FT.money(r.amount, { cents: true })) + '</div>';
     if (hg && r.type === 'gasto') {
-      h += '<button type="button" class="ch-sc' + (r.hogar === true ? ' onh' : '') + '" onclick="chScope(' + i + ',true)" aria-label="' + (L ? 'Casa' : 'Household') + '">🏠</button>' +
-           '<button type="button" class="ch-sc' + (r.hogar === false ? ' onp' : '') + '" onclick="chScope(' + i + ',false)" aria-label="Personal">👤</button>';
+      var sg = r.sug ? ' sug' : '';
+      h += '<button type="button" class="ch-sc' + (r.hogar === true ? ' onh' : '') + sg + '" onclick="chScope(' + i + ',true)" aria-label="' + (L ? 'Casa' : 'Household') + '">🏠</button>' +
+           '<button type="button" class="ch-sc' + (r.hogar === false ? ' onp' : '') + sg + '" onclick="chScope(' + i + ',false)" aria-label="Personal">👤</button>';
     }
     h += '<button type="button" class="ch-x" onclick="chSkip(' + i + ')" aria-label="' + (r.skip ? (L ? 'Incluir' : 'Include') : (L ? 'Quitar' : 'Remove')) + '">' + (r.skip ? '↩' : '✕') + '</button></div>';
     if (editable && !r.skip) {
@@ -694,14 +718,16 @@ function chPropHTML() {
       '<select class="ch-sel" onchange="chAcct(this.value)"><option value="">' + (L ? 'Sin cuenta' : 'No account') + '</option>' +
       accts.map(function (a) { return '<option value="' + chEsc(a.id) + '"' + (String(a.id) === String(P.acctId) ? ' selected' : '') + '>' + chEsc(a.name) + (a.hogar ? ' 🏠' : '') + ' — ' + chEsc(FT.money(a.amount, { cents: true })) + '</option>'; }).join('') + '</select></div>';
   }
+  var nSug = live.filter(function (r) { return r.type === 'gasto' && r.sug; }).length;
+  if (nSug) h += '<div class="ch-hint">💡 ' + (L ? nSug + ' vienen marcados por tus compras anteriores o por la categoría (se ven más tenues). Revisa la lista y toca 🏠 o 👤 donde haga falta.' : nSug + ' came pre-marked from your earlier purchases or the category (shown lighter). Review the list and tap 🏠 or 👤 where needed.') + '</div>';
   if (unresolved) h += '<div class="ch-warn">⚠️ ' + (L ? unresolved + ' sin elegir 🏠 Casa o 👤 Personal.' : unresolved + ' still need 🏠 Household or 👤 Personal.') + '</div>';
   h += '<div style="font-size:12px;color:var(--text2);margin:10px 0">' + live.length + (L ? ' por guardar' : ' to save') + (gasto ? ' · ' + (L ? 'gastos ' : 'expenses ') + chEsc(FT.money(gasto, { cents: true })) : '') + (ingreso ? ' · ' + (L ? 'ingresos ' : 'income ') + chEsc(FT.money(ingreso, { cents: true })) : '') + '</div>' +
     '<button type="button" class="ft-btn ft-btn-primary tap" onclick="chSave()"' + (live.length ? '' : ' disabled') + '>✓ ' + (L ? 'Guardar ' : 'Save ') + live.length + '</button>' +
     '<button type="button" class="ft-btn ft-btn-ghost tap" onclick="chDiscard()">' + (L ? 'Descartar' : 'Discard') + '</button></div>';
   return h;
 }
-function chScope(i, v) { if (CH.prop && CH.prop.rows[i]) { CH.prop.rows[i].hogar = v; chRender(true); } }
-function chBulk(v) { if (!CH.prop) return; CH.prop.rows.forEach(function (r) { if (r.type === 'gasto' && !r.skip) r.hogar = v; }); chRender(true); }
+function chScope(i, v) { if (CH.prop && CH.prop.rows[i]) { CH.prop.rows[i].hogar = v; CH.prop.rows[i].sug = null; chRender(true); } }
+function chBulk(v) { if (!CH.prop) return; CH.prop.rows.forEach(function (r) { if (r.type === 'gasto' && !r.skip) { r.hogar = v; r.sug = null; } }); chRender(true); }
 function chSkip(i) { if (CH.prop && CH.prop.rows[i]) { CH.prop.rows[i].skip = !CH.prop.rows[i].skip; chRender(true); } }
 function chAcct(v) { if (CH.prop) CH.prop.acctId = v; }
 function chEdit(i, f, v) {
@@ -741,6 +767,7 @@ async function chDoSave(P) {
     if (e) { saved++; lastId = e.id; if (r.type === 'gasto') tot += r.amount; }
   });
   CH.prop = null;
+  try { chLearnScope(rows); } catch (e) { /* la memoria es un extra: nunca debe romper el guardado */ }
   FT.chatAppend('assistant', (L ? '✅ Guardé ' + saved + ' movimiento' + (saved === 1 ? '' : 's') + (tot ? ' (gastos ' + FT.money(tot, { cents: true }) + ')' : '') + '. Los ves en Historial; ahí puedes editar o borrar cualquiera.' : '✅ Saved ' + saved + ' movement' + (saved === 1 ? '' : 's') + (tot ? ' (expenses ' + FT.money(tot, { cents: true }) + ')' : '') + '. You can see them in History, where you can edit or delete any of them.'));
   FT.toast(L ? '✓ Guardado' : '✓ Saved');
   chRender();

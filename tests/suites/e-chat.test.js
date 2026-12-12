@@ -62,8 +62,8 @@ module.exports = async function (t, lib) {
   t.check('con la cuota agotada el chat sigue disponible', w.FT.creditsLeft() === 0);
 
   // ── 4. hogar desconocido: no guarda hasta elegir ──
-  mockFetch(w, function () { return { success: true, reply: JSON.stringify({ reply: 'ok', entries: [{ desc: 'Cine', amount: 25, date: today, type: 'gasto', cat: 'Entretenimiento', hogar: null }] }) }; });
-  await w.chSend('gasté 25 en el cine');
+  mockFetch(w, function () { return { success: true, reply: JSON.stringify({ reply: 'ok', entries: [{ desc: 'Doctor', amount: 25, date: today, type: 'gasto', cat: 'Salud', hogar: null }] }) }; });
+  await w.chSend('gasté 25 en el doctor');
   await w.chSave();
   t.check('sin elegir Casa/Personal no guarda', w.FT.txs().length === 1);
   w.chScope(0, false);
@@ -82,8 +82,8 @@ module.exports = async function (t, lib) {
   var before = w.FT.txs().length;
   mockFetch(w, function (url, body) {
     return { success: true, result: [
-      { desc: 'Walmart', amount: 55.5, date: today, type: 'gasto', cat: 'Supermercado', hogar: null },
-      { desc: 'Shell', amount: 30, date: today, type: 'gasto', cat: 'Gasolina', hogar: null },
+      { desc: 'Walmart', amount: 55.5, date: today, type: 'gasto', cat: 'Otros', hogar: null },
+      { desc: 'Shell', amount: 30, date: today, type: 'gasto', cat: 'Salud', hogar: null },
       { desc: 'Gasolina', amount: 40, date: today, type: 'gasto', cat: 'Gasolina', hogar: true },
       { desc: 'Nomina', amount: 900, date: today, type: 'ingreso', cat: 'Otros', hogar: null },
       { desc: 'Cero', amount: 0, date: today, type: 'gasto', cat: 'Otros' }
@@ -145,6 +145,38 @@ module.exports = async function (t, lib) {
   r3.close();
   var src = require('fs').readFileSync(require('path').resolve(__dirname, '../../asistente.html'), 'utf8');
   t.check('la pantalla vieja del Asistente redirige al chat', src.indexOf('location.replace("scanner.html#chat")') > -1);
+
+  // ── 10. la app aprende Casa/Personal por comercio y sugiere por categoría ──
+  w.localStorage.removeItem('ft_merchant_scope');
+  w.CH.prop = null;
+  mockFetch(w, function () { return { success: true, result: [
+    { desc: 'CERMAK FRESH MARKET 123', amount: 60, date: today, type: 'gasto', cat: 'Supermercado', hogar: null },
+    { desc: 'TST*TACO JOINT LAKE HI', amount: 20, date: today, type: 'gasto', cat: 'Restaurantes', hogar: null },
+    { desc: 'Clinica Mia', amount: 40, date: today, type: 'gasto', cat: 'Salud', hogar: null },
+    { desc: 'Pago luz', amount: 90, date: today, type: 'gasto', cat: 'Otros', hogar: false } ] }; });
+  w.CH.file = { name: 'e1.csv', kind: 'text', text: 'x' };
+  await w.chSend('');
+  var q = w.CH.prop.rows;
+  t.check('por categoría: súper sugerido Casa y restaurante sugerido Personal', q[0].hogar === true && q[0].sug === 'cat' && q[1].hogar === false && q[1].sug === 'cat');
+  t.check('categoría ambigua (Salud) queda sin marcar', q[2].hogar === null && !q[2].sug);
+  t.check('lo que dice la IA/el usuario explícito no se toca', q[3].hogar === false && !q[3].sug);
+  t.check('la tarjeta muestra las sugerencias más tenues y la nota', /sugerido/.test(d.getElementById('chProp').textContent) && d.querySelectorAll('.ch-sc.sug').length === 4 && !!d.querySelector('.ch-hint'), String(d.querySelectorAll('.ch-sc.sug').length));
+  await w.chSave();
+  t.check('con una fila sin marcar todavía no guarda (se revisa la lista)', w.FT.txs().filter(function (x) { return /CERMAK/.test(x.desc); }).length === 0);
+  w.chScope(0, false);
+  t.check('tocar una sugerencia la confirma (ya no es tenue)', w.CH.prop.rows[0].sug === null && w.CH.prop.rows[0].hogar === false);
+  w.chScope(2, true);
+  await w.chSave();
+  var mem = JSON.parse(w.localStorage.getItem('ft_merchant_scope') || '{}');
+  t.check('al guardar recuerda cada comercio con lo que quedó', mem['cermak fresh'] === false && mem['taco joint'] === false && mem['clinica mia'] === true, JSON.stringify(mem));
+  w.CH.prop = null;
+  mockFetch(w, function () { return { success: true, result: [
+    { desc: 'CERMAK FRESH MARKET 999', amount: 33, date: today, type: 'gasto', cat: 'Supermercado', hogar: null },
+    { desc: 'Clinica Mia', amount: 10, date: today, type: 'gasto', cat: 'Salud', hogar: null } ] }; });
+  w.CH.file = { name: 'e2.csv', kind: 'text', text: 'x' };
+  await w.chSend('');
+  var q2 = w.CH.prop.rows;
+  t.check('la próxima vez usa lo recordado (aunque la categoría diga otra cosa)', q2[0].hogar === false && q2[0].sug === 'mem' && q2[1].hogar === true && q2[1].sug === 'mem');
 
   t.check('sin errores en la pantalla', r.errors.length === 0, r.errors.join(' | '));
   r.close();
