@@ -245,7 +245,7 @@ function acctHtml(a) {
     ? '<label>' + T('¿De quién es?', 'Whose is it?') + '</label><div class="seg"><button type="button" data-sown="' + a.uid + ':0" class="' + (!a.hogar ? 'on' : '') + '">👤 ' + T('Mío', 'Mine') + '</button><button type="button" data-sown="' + a.uid + ':1" class="' + (a.hogar ? 'on' : '') + '">🏠 ' + T('Del hogar', 'Household') + '</button></div>' + (a.hogar ? '<div class="mini-note" style="margin-top:6px">' + T('De los dos: tu pareja también lo ve.', 'Shared: your partner sees it too.') + '</div>' : '') : '';
   return '<div class="item" data-list="savings">' + head(k.ico, T(k.es, k.en), 'savings', a) +
     nameField(a, a.kind === 'meta' ? T('Ej. Vacaciones', 'E.g. Vacation') : '') + amtField(a, T('¿Cuánto tienes ahí hoy?', 'How much is in it today?')) + own +
-    (a.kind === 'meta' ? '<label>' + T('¿Cuánto quieres juntar? (opcional)', 'How much do you want to save? (optional)') + '</label><input data-f="target" data-uid="' + a.uid + '" type="text" inputmode="decimal" placeholder="$0.00" value="' + esc(a.target || '') + '">' : '') + '</div>';
+    (a.kind === 'meta' ? '<label>' + T('¿Cuánto quieres juntar? (opcional)', 'How much do you want to save? (optional)') + '</label><input data-f="target" data-uid="' + a.uid + '" type="text" inputmode="decimal" placeholder="$0.00" value="' + esc(a.target || '') + '"><div class="mini-note" style="font-size:11px;opacity:.7;margin-top:4px">' + T('Si lo dejas vacío queda como apartado, sin meta.', 'Leave it empty to keep it as a set-aside, with no goal.') + '</div>' : '') + '</div>';
 }
 function invHtml(a) {
   return '<div class="item" data-list="invs">' + head(a.hogar ? '🏠' : '📈', a.hogar ? T('Inversión del hogar', 'Household investment') : T('Inversión personal', 'Personal investment'), 'invs', a) +
@@ -297,11 +297,7 @@ function renderFoot() {
           : '<button class="save" onclick="goStep(' + (S.step + 1) + ')">' + T('Siguiente', 'Next') + ' →</button>');
 }
 function goStep(i) {
-  // Una meta necesita saber cuánto quieres juntar; si no, aparecería como "alcanzada" desde el día 1.
-  if (i > S.step) {
-    var sinObjetivo = S.savings.find(function (a) { return a.kind === 'meta' && num(a.amount) + num(a.target) > 0 && !(num(a.target) > 0); });
-    if (sinObjetivo && S.step === 1) { FT.toast(T('Pon cuánto quieres juntar en «' + (sinObjetivo.name || 'tu meta') + '»', 'Enter how much you want to save in "' + (sinObjetivo.name || 'your goal') + '"')); return; }
-  }
+  // La meta es opcional (como dice el campo): sin objetivo queda como apartado, con el objetivo igual a lo ya ahorrado (ver saveOnboarding).
   S.step = Math.max(0, Math.min(STEPS.length - 1, i)); renderStep();
 }
 
@@ -502,7 +498,7 @@ function renderHogarCard() {
       '<div style="background:var(--sunk);border:2px dashed var(--hair);border-radius:14px;padding:12px;text-align:center;margin-bottom:10px">' +
         '<div class="ft-num" style="font-size:22px;letter-spacing:3px;color:var(--g-main)">' + esc(h.inviteCode || '—') + '</div>' +
         '<div style="font-size:11px;color:var(--text3);margin-top:4px;word-break:break-all">' + esc(link) + '</div></div>' +
-      '<label for="obPartnerEmail">' + (L ? 'Su correo (opcional)' : 'Their email (optional)') + '</label><input id="obPartnerEmail" type="email" inputmode="email" placeholder="nombre@correo.com" value="' + esc(h.inviteEmail || '') + '">' +
+      '<label for="obPartnerEmail" style="display:block;font-size:11px;font-weight:800;color:var(--text2);margin:0 0 4px">' + (L ? 'Su correo (opcional)' : 'Their email (optional)') + '</label><input id="obPartnerEmail" type="email" inputmode="email" placeholder="nombre@correo.com" style="width:100%;box-sizing:border-box;min-width:0;background:#fff;border:1.5px solid var(--hair);border-radius:10px;padding:11px 12px;font-size:14px;font-family:var(--ui-font)" value="' + esc(h.inviteEmail || '') + '">' +
       '<button type="button" class="add-row" style="width:100%;margin-top:8px;border-style:solid;color:#fff;background:var(--g-main);border-color:var(--g-main)" onclick="obSendInvite()">✉️ ' + (L ? 'Enviar invitación' : 'Send invitation') + '</button>' +
       '<div style="display:flex;gap:8px;margin-top:8px">' +
         '<button type="button" class="add-row" style="flex:1;border-style:solid;color:var(--g-dark);border-color:var(--g-main)" onclick="obCopyCode(\'' + esc(link) + '\')">📋 ' + (L ? 'Copiar link' : 'Copy link') + '</button>' +
