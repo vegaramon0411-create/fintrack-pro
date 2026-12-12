@@ -65,10 +65,53 @@
 .sh-meta{font-size:11px;color:var(--text3);margin-top:2px;}
 .sh-amt{font-size:15px;font-weight:800;color:var(--red);}
 @keyframes popIn{0%{transform:scale(0)}70%{transform:scale(1.1)}100%{transform:scale(1)}}
+.sc-tabs{display:flex;gap:4px;background:var(--chip);border-radius:12px;padding:3px;margin-bottom:14px;}
+.sc-tab{flex:1;border:0;background:transparent;border-radius:10px;padding:9px 6px;font-size:13px;font-weight:700;color:var(--text2);font-family:inherit;cursor:pointer;}
+.sc-tab.on{background:var(--white);color:var(--g-dark);box-shadow:0 1px 3px rgba(20,20,30,.12);}
+.ch-msgs{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;}
+.ch-m{max-width:88%;padding:10px 13px;border-radius:16px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;word-wrap:break-word;}
+.ch-m.bot{align-self:flex-start;background:var(--white);border:1px solid var(--border);border-bottom-left-radius:5px;}
+.ch-m.user{align-self:flex-end;background:var(--g-main);color:#fff;border-bottom-right-radius:5px;}
+.ch-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.ch-chip{border:1px solid var(--border);background:var(--white);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:600;color:var(--text2);font-family:inherit;cursor:pointer;}
+.ch-typing{align-self:flex-start;font-size:12px;color:var(--text3);padding:6px 4px;}
+.ch-err{background:#FFF3DF;color:#8a5a00;border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.45;margin-bottom:10px;}
+.ch-prop{background:var(--white);border:1.5px solid var(--g-main);border-radius:var(--r);padding:14px;margin-bottom:12px;}
+.ch-prop-hd{font-size:13.5px;font-weight:800;margin-bottom:10px;}
+.ch-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border);}
+.ch-row.skip{opacity:.45;}
+.ch-row.skip .ch-d{text-decoration:line-through;}
+.ch-main{flex:1;min-width:0;}
+.ch-d{font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ch-meta{font-size:11px;color:var(--text3);margin-top:2px;}
+.ch-amt{font-size:13.5px;font-weight:800;color:var(--red);white-space:nowrap;}
+.ch-amt.in{color:var(--g-main);}
+.ch-sc{border:1.5px solid var(--border);background:var(--off);border-radius:9px;padding:5px 7px;font-size:14px;cursor:pointer;line-height:1;font-family:inherit;}
+.ch-sc.onh{border-color:var(--g-main);background:var(--g-light);}
+.ch-sc.onp{border-color:var(--blue);background:var(--blu-dim);}
+.ch-x{border:0;background:transparent;font-size:15px;color:var(--text3);cursor:pointer;padding:4px 6px;font-family:inherit;}
+.ch-tag{display:inline-block;font-size:10px;font-weight:700;background:var(--amb-dim);color:#8a5a00;border-radius:6px;padding:1px 6px;margin-left:5px;}
+.ch-edit{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 0 10px;}
+.ch-edit input,.ch-edit select,.ch-sel{width:100%;border:1.5px solid var(--border);border-radius:10px;padding:8px 10px;font-size:13px;font-family:inherit;background:var(--white);color:var(--text);outline:none;}
+.ch-edit .w2{grid-column:1 / -1;}
+.ch-warn{font-size:12px;color:#8a5a00;background:#FFF3DF;border-radius:9px;padding:7px 10px;margin:8px 0;}
+.ch-bulk{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--text2);margin-bottom:8px;}
+.ch-composer{position:sticky;bottom:calc(92px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:flex-end;background:var(--white);border:1px solid var(--border);border-radius:18px;padding:8px;box-shadow:0 4px 16px rgba(20,20,30,.08);}
+.ch-composer textarea{flex:1;border:0;outline:none;resize:none;font-family:inherit;font-size:14px;padding:8px 6px;max-height:110px;background:transparent;color:var(--text);}
+.ch-btn{width:38px;height:38px;border-radius:50%;border:0;background:var(--chip);font-size:17px;cursor:pointer;flex-shrink:0;font-family:inherit;}
+.ch-btn.send{background:var(--g-main);color:#fff;}
+.ch-btn[disabled]{opacity:.5;}
+.ch-file{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text2);background:var(--g-light);border-radius:10px;padding:7px 10px;margin-bottom:8px;}
+.ch-file span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 </style>
 </head>
 <body>
 <div class="ft-app"><div class="ft-page">
+
+  <div class="sc-tabs" id="scTabs">
+    <button type="button" class="sc-tab on" id="tabScan" onclick="setTab('scan')">📷 <span data-es="Recibo" data-en="Receipt">Recibo</span></button>
+    <button type="button" class="sc-tab" id="tabChat" onclick="setTab('chat')">💬 <span data-es="Chat" data-en="Chat">Chat</span></button>
+  </div>
 
   <div class="stepper" id="stepsBar">
     <div class="step active" id="st1"><div class="step-num" id="sn1">1</div><div class="step-lbl" data-es="Subir foto" data-en="Upload photo">Subir foto</div></div>
@@ -183,6 +226,20 @@
       <div class="card-hd" data-es="📋 Recibos escaneados hoy" data-en="📋 Receipts scanned today">📋 Recibos escaneados hoy</div>
       <div class="scan-history" id="scanHistory"></div>
     </div>
+  </div>
+
+  <!-- CHAT: recibos, estados de cuenta, CSV y preguntas -->
+  <div id="viewChat" style="display:none">
+    <div class="ch-msgs" id="chMsgs"></div>
+    <div id="chProp"></div>
+    <div id="chErr"></div>
+    <div id="chFile"></div>
+    <div class="ch-composer">
+      <button type="button" class="ch-btn" id="chAttach" aria-label="Adjuntar">📎</button>
+      <textarea id="chTxt" rows="1"></textarea>
+      <button type="button" class="ch-btn send" id="chSendBtn" aria-label="Enviar">➤</button>
+    </div>
+    <input type="file" id="chFileInput" accept="image/*,.pdf,.csv,.txt,.tsv,text/csv,text/plain,application/pdf" style="display:none">
   </div>
 
 </div></div>
@@ -384,6 +441,8 @@ function saveEntry() {
 
 /* ── PASOS ── */
 function showStep(name) {
+  lastStep = name;
+  if (curTab === 'chat') return; // el análisis del recibo termina en segundo plano: no pisa la pestaña Chat
   document.getElementById('viewUpload').style.display = name === 'upload' ? '' : 'none';
   document.getElementById('viewScanning').style.display = name === 'scanning' ? '' : 'none';
   document.getElementById('viewConfirm').style.display = name === 'confirm' ? '' : 'none';
@@ -404,12 +463,332 @@ function setStepDone(n) {
 }
 function resetScanner() { document.getElementById('fileInput').value = ''; document.getElementById('previewImg').src = ''; showStep('upload'); }
 
+/* ═══ CHAT DE CAPTURA (pestaña "Chat") ═══
+   Recibos, fotos, PDF/CSV de estados de cuenta y texto libre ("gasté 40 en gasolina, casa").
+   Los archivos se leen con /api/scan; el texto y las preguntas van a /api/chat (con el resumen
+   PERSONAL y el de LA CASA por separado). Nada se guarda sin que el usuario confirme la tarjeta;
+   el guardado usa FT.addEntry, el mismo escritor del "＋" (cuentas, pendientes, hogar). */
+var curTab = 'scan', lastStep = 'upload';
+var CH = { sending: false, prop: null, err: null, file: null };
+var CH_CATS = [
+  ['Supermercado', '🛒 Supermercado', '🛒 Grocery'], ['Renta', '🏠 Renta / Hipoteca', '🏠 Rent / Mortgage'],
+  ['Gasolina', '⛽ Gasolina', '⛽ Gas'], ['Restaurantes', '🍔 Restaurantes', '🍔 Restaurants'],
+  ['Salud', '💊 Salud', '💊 Health'], ['Entretenimiento', '🎬 Entretenimiento', '🎬 Entertainment'],
+  ['Ropa', '👕 Ropa', '👕 Clothing'], ['Telefono', '📱 Teléfono/Internet', '📱 Phone/Internet'],
+  ['Viajes', '✈️ Viajes', '✈️ Travel'], ['Mantenimiento', '🔧 Mantenimiento', '🔧 Maintenance'],
+  ['Otros', '📦 Otros', '📦 Other']
+];
+var CH_MAX_FILE = 3200000, CH_MAX_TEXT = 300000;
+
+function chEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function chCatIdx(key) {
+  var k = String(key || '').toLowerCase();
+  for (var i = 0; i < CH_CATS.length; i++) {
+    var a = CH_CATS[i][0].toLowerCase().slice(0, 4);
+    if (k.indexOf(a) > -1) return i;
+  }
+  return CH_CATS.length - 1;
+}
+/** Fecha real del calendario y en un rango razonable (2 años atrás a 1 adelante). */
+function chValidDate(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); if (!m) return false;
+  var y = +m[1], mo = +m[2], d = +m[3], dt = new Date(y, mo - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return false;
+  var now = new Date();
+  return dt >= new Date(now.getFullYear() - 2, now.getMonth(), 1) && dt <= new Date(now.getFullYear() + 1, now.getMonth(), now.getDate());
+}
+function chCatLabel(i) { return CH_CATS[i][es() ? 1 : 2]; }
+
+function setTab(t) {
+  curTab = t;
+  var chat = t === 'chat';
+  document.getElementById('tabScan').classList.toggle('on', !chat);
+  document.getElementById('tabChat').classList.toggle('on', chat);
+  document.getElementById('viewChat').style.display = chat ? '' : 'none';
+  document.getElementById('stepsBar').style.display = chat ? 'none' : '';
+  if (chat) {
+    ['viewUpload', 'viewScanning', 'viewConfirm', 'viewSuccess'].forEach(function (id) { document.getElementById(id).style.display = 'none'; });
+    chRender();
+  } else showStep(lastStep);
+}
+
+/* Protocolo que se agrega al contexto: la IA responde SIEMPRE un JSON {reply, entries}. */
+function chProtocol() {
+  var keys = CH_CATS.map(function (c) { return c[0]; }).join(', ');
+  var today = FT.todayISO();
+  return es()
+    ? '\n\n=== MODO REGISTRO (esta charla ocurre en la pantalla Escanear) ===\n' +
+      'Responde SIEMPRE con UN solo objeto JSON crudo (sin markdown ni texto fuera del JSON): {"reply":"mensaje corto en texto plano","entries":[]}.\n' +
+      '• Si el usuario te pide registrar o anotar un gasto o ingreso (ej. "gasté 40 en gasolina de la casa", "me pagaron 200 extra"), llena entries con objetos {"desc":"comercio o concepto","amount":40,"date":"YYYY-MM-DD","type":"gasto" o "ingreso","cat":"una de: ' + keys + '","hogar":true|false|null}. date = hoy (' + today + ') si no dice otra. hogar=true si dice casa u hogar, false si dice personal, null si no lo dijo (la app se lo pregunta con botones: NO lo preguntes en reply). amount siempre positivo.\n' +
+      '• Si solo pregunta algo (cómo voy, cuánto puedo gastar, cómo va la casa, consejos), contesta en reply con cifras de los datos y deja entries vacío. Separa lo PERSONAL de lo de la CASA cuando aplique y avisa si algo se pasó del presupuesto.\n' +
+      '• Nunca registres nada que el usuario no haya pedido. La app le muestra los movimientos para que confirme antes de guardar.'
+    : '\n\n=== CAPTURE MODE (this chat happens on the Scan screen) ===\n' +
+      'ALWAYS reply with ONE raw JSON object (no markdown, no text outside the JSON): {"reply":"short plain-text message","entries":[]}.\n' +
+      '• If the user asks you to log an expense or income (e.g. "spent 40 on gas for the house", "got paid 200 extra"), fill entries with objects {"desc":"merchant or concept","amount":40,"date":"YYYY-MM-DD","type":"gasto" or "ingreso","cat":"one of: ' + keys + '","hogar":true|false|null}. date = today (' + today + ') unless stated. hogar=true if they say house/household, false if personal, null if not stated (the app asks with buttons: do NOT ask it in reply). amount always positive.\n' +
+      '• If they only ask something (how am I doing, how much can I spend, how is the household, advice), answer in reply with figures from the data and leave entries empty. Keep PERSONAL and HOUSEHOLD separate when relevant and warn if something went over budget.\n' +
+      '• Never log anything the user did not ask for. The app shows the movements for the user to confirm before saving.';
+}
+
+function chParse(txt) {
+  var o = null;
+  try { o = JSON.parse(txt); } catch (e) {
+    var a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+    if (a > -1 && b > a) { try { o = JSON.parse(txt.slice(a, b + 1)); } catch (e2) { o = null; } }
+  }
+  if (o && typeof o === 'object' && !Array.isArray(o)) return { reply: String(o.reply || ''), entries: Array.isArray(o.entries) ? o.entries : [] };
+  return { reply: String(txt || ''), entries: [] };
+}
+
+/* Fila de la propuesta a partir de lo que devolvió la IA (se valida todo: la IA puede equivocarse). */
+function chNormRow(r, fromFile) {
+  if (!r || typeof r !== 'object') return null;
+  var raw = typeof r.amount === 'string' ? FT.numMoney(r.amount) : (parseFloat(r.amount) || 0);
+  var amount = Math.round(Math.abs(raw) * 100) / 100;
+  if (!amount || amount > 10000000) return null;
+  var date = chValidDate(r.date) ? String(r.date) : FT.todayISO();
+  var rt = String(r.type || 'gasto').toLowerCase();
+  if (rt !== 'gasto' && rt !== 'ingreso') return null; // ahorro, transferencia, etc.: no se registran desde aquí
+  var type = rt;
+  var refund = rt === 'gasto' && raw < 0; // monto negativo en un gasto = reembolso: se trata como ingreso, omitido hasta que el usuario lo active
+  if (refund) type = 'ingreso';
+  var hogar = false;
+  if (FT.hogarConnected()) hogar = r.hogar === true ? true : (r.hogar === false ? false : null);
+  var row = { desc: String(r.desc || r.merchant || (es() ? 'Sin descripción' : 'No description')).slice(0, 80), amount: amount, date: date, type: type, cat: chCatIdx(r.cat || r.category), hogar: hogar, skip: false, dup: false };
+  // Un ingreso leído de un estado de cuenta (nómina, depósitos) podría duplicar un cheque ya registrado: queda omitido hasta que el usuario lo active.
+  if ((fromFile && type === 'ingreso') || refund) row.skip = true;
+  var key = row.desc.toLowerCase().slice(0, 8);
+  FT.txs().forEach(function (t) {
+    if (t.date === row.date && Math.abs((parseFloat(t.amount) || 0) - row.amount) < 0.005 && String(t.desc || '').toLowerCase().slice(0, 8) === key) row.dup = true;
+  });
+  if (row.dup) row.skip = true;
+  return row;
+}
+
+/* ── Archivos ── */
+function chReadFile(f) {
+  return new Promise(function (resolve, reject) {
+    var name = f.name || 'archivo', low = name.toLowerCase(), type = f.type || '';
+    var isImg = type.indexOf('image/') === 0, isPdf = type === 'application/pdf' || /[.]pdf$/.test(low);
+    var isText = !isImg && !isPdf && (type.indexOf('text/') === 0 || /[.](csv|txt|tsv)$/.test(low));
+    if (!isImg && !isPdf && !isText) { reject(new Error(es() ? 'Solo acepto fotos, PDF, CSV o TXT.' : 'Only photos, PDF, CSV or TXT are supported.')); return; }
+    if (isImg) { compressImage(f, 1600, 0.78).then(function (d) { resolve({ name: name, kind: 'image', data: d.split(',')[1], mediaType: 'image/jpeg' }); }).catch(function () { reject(new Error(es() ? 'No pude leer la foto (archivo de imagen).' : 'Could not read the photo (image file).')); }); return; }
+    if (f.size > CH_MAX_FILE) { reject(new Error(es() ? 'El archivo es muy grande (máximo 3 MB). Súbelo por partes.' : 'File is too large (3 MB max). Upload it in parts.')); return; }
+    var rd = new FileReader();
+    rd.onerror = function () { reject(new Error(es() ? 'No pude leer el archivo.' : 'Could not read the file.')); };
+    if (isPdf) { rd.onload = function () { resolve({ name: name, kind: 'pdf', data: String(rd.result).split(',')[1], mediaType: 'application/pdf' }); }; rd.readAsDataURL(f); }
+    else { rd.onload = function () { var full = String(rd.result); resolve({ name: name, kind: 'text', text: full.slice(0, CH_MAX_TEXT), cut: full.length > CH_MAX_TEXT }); }; rd.readAsText(f); }
+  });
+}
+
+function chExtractPrompt(note) {
+  var keys = CH_CATS.map(function (c) { return c[0]; }).join(', ');
+  return 'Analiza este documento (recibo, factura o estado de cuenta). Devuelve SOLO un arreglo JSON crudo, sin markdown ni explicación. Un objeto por cada movimiento real: ' +
+    '{"desc":"comercio","amount":12.50,"date":"YYYY-MM-DD","type":"gasto" o "ingreso","cat":"una de: ' + keys + '","hogar":true|false|null}. ' +
+    'amount siempre positivo. Un recibo de tienda es UN solo gasto con el total (no pongas cada artículo). ' +
+    'En estados de cuenta OMITE traslados entre cuentas propias, pagos a la tarjeta de crédito, saldos y comisiones de 0. Si falta el año usa el actual. ' +
+    'hogar=true solo si el usuario dice que es de la casa/hogar, false si dice personal, null si no dice. ' +
+    (note ? 'Indicación del usuario: "' + note.replace(/"/g, "'") + '". ' : '') + 'Hoy es ' + FT.todayISO() + '.';
+}
+
+async function chRunFile(file, note) {
+  var body = file.kind === 'text'
+    ? { isTextOnly: true, prompt: chExtractPrompt(note), csvContent: file.text }
+    : { image: file.data, mediaType: file.mediaType, prompt: chExtractPrompt(note) };
+  var res = await fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  var data = await res.json();
+  if (!res.ok || !data.success) throw new Error((data && data.error) || 'API error');
+  var arr = data.result;
+  if (arr && !Array.isArray(arr)) arr = (arr.entries || arr.transactions) || [arr];
+  if (!Array.isArray(arr)) arr = [];
+  var rows = arr.map(function (r) { return chNormRow(r, true); }).filter(function (r) { return r; });
+  var cut = rows.length > 200 || (file.kind === 'text' && file.cut);
+  if (rows.length > 200) rows = rows.slice(0, 200);
+  return { rows: rows, name: file.name, cut: cut };
+}
+
+async function chRunText(text) {
+  var hist = FT.chatHistory().filter(function (m) { return m.role === 'user' || m.role === 'assistant'; }).slice(-16).map(function (m) { return { role: m.role, content: m.text }; });
+  while (hist.length && hist[0].role === 'assistant') hist.shift();
+  var res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: FT.buildFinanceContext() + chProtocol(), messages: hist, lang: FT.lang }) });
+  var data = await res.json();
+  if (!res.ok || !data.success || !data.reply) throw new Error((data && data.error) || 'empty');
+  var p = chParse(data.reply);
+  if (/^\s*[{]/.test(data.reply) && p.reply === data.reply) throw new Error('truncated'); // JSON cortado: no mostrarlo crudo ni cobrar
+  var rows = p.entries.slice(0, 8).map(function (r) { return chNormRow(r, false); }).filter(function (r) { return r; });
+  return { reply: p.reply, rows: rows };
+}
+
+async function chSend(preset) {
+  if (CH.sending) return;
+  var ta = document.getElementById('chTxt');
+  var text = String(preset != null ? preset : (ta ? ta.value : '')).trim();
+  var file = CH.file;
+  if (!text && !file) return;
+  if (!FT.isPremium()) { FT.showUpgradeModal(); return; }
+  if (FT.creditsLeft() <= 0) { CH.err = es() ? 'Usaste tus análisis de este mes. Vuelve el próximo mes o compra créditos extra.' : 'You used up this month\'s analyses. Come back next month or buy extra credits.'; chRender(); FT.showUpgradeModal(); return; }
+  CH.err = null; CH.sending = true; CH.file = null;
+  FT.chatAppend('user', (file ? '📎 ' + file.name + (text ? ' — ' : '') : '') + text);
+  if (ta) ta.value = '';
+  chRender();
+  try {
+    var out = file ? await chRunFile(file, text) : await chRunText(text);
+    var L = es(), reply = out.reply || '';
+    if (file) {
+      var skipped = out.rows.filter(function (r) { return r.dup; }).length;
+      reply = out.rows.length
+        ? (L ? 'Encontré ' + out.rows.length + ' movimiento' + (out.rows.length === 1 ? '' : 's') + ' en «' + out.name + '».' : 'Found ' + out.rows.length + ' movement' + (out.rows.length === 1 ? '' : 's') + ' in "' + out.name + '".') +
+          (skipped ? (L ? ' ' + skipped + ' ya existía' + (skipped === 1 ? '' : 'n') + ' y lo dejé omitido.' : ' ' + skipped + ' already existed and were skipped.') : '') + (out.cut ? (L ? ' ⚠️ El archivo es muy largo: solo leí las primeras filas; súbelo por partes para el resto.' : ' ⚠️ The file is very long: I only read the first rows; upload it in parts for the rest.') : '') + (L ? ' Revísalo y confirma abajo.' : ' Review and confirm below.')
+        : (L ? 'No encontré movimientos en «' + out.name + '». Prueba con otra foto más clara o dime los datos escritos.' : 'I found no movements in "' + out.name + '". Try a clearer photo or type the details.');
+    } else if (out.rows.length && !reply) reply = L ? 'Esto es lo que entendí. Revísalo y confirma abajo.' : 'Here is what I understood. Review and confirm below.';
+    FT.chatAppend('assistant', reply);
+    if (out.rows.length) {
+      if (CH.prop) CH.prop.rows = CH.prop.rows.concat(out.rows); // lo anterior sin confirmar se conserva
+      else CH.prop = { rows: out.rows, acctId: chDefaultAcct() };
+    }
+    FT.useCredit();
+  } catch (e) {
+    CH.err = (e && e.message && /archivo|file|PDF|MB|Solo acepto/.test(e.message)) ? e.message
+      : (es() ? 'No pude conectar con el Asistente. Revisa tu conexión e intenta de nuevo — no se gastó ningún crédito.' : "I couldn't reach the Assistant. Check your connection and try again — no credit was used.");
+  }
+  CH.sending = false;
+  chRender();
+}
+
+function chDefaultAcct() {
+  var id = (FT.user() || {}).defaultAccountId;
+  var list = FT.checking();
+  if (id && list.some(function (a) { return String(a.id) === String(id); })) return String(id);
+  return '';
+}
+
+/* ── Tarjeta de confirmación ── */
+function chPropHTML() {
+  var P = CH.prop; if (!P) return '';
+  var L = es(), hg = FT.hogarConnected(), editable = P.rows.length <= 3;
+  var live = P.rows.filter(function (r) { return !r.skip; });
+  var gasto = live.filter(function (r) { return r.type === 'gasto'; }).reduce(function (a, r) { return a + r.amount; }, 0);
+  var ingreso = live.filter(function (r) { return r.type === 'ingreso'; }).reduce(function (a, r) { return a + r.amount; }, 0);
+  var unresolved = live.filter(function (r) { return r.type === 'gasto' && r.hogar === null; }).length;
+  var h = '<div class="ch-prop"><div class="ch-prop-hd">🧾 ' + (L ? 'Confirma antes de guardar' : 'Confirm before saving') + '</div>';
+  if (hg && P.rows.length > 3) {
+    h += '<div class="ch-bulk">' + (L ? 'Marcar todo como:' : 'Mark all as:') + ' <button type="button" class="ch-chip" onclick="chBulk(true)">🏠 ' + (L ? 'Casa' : 'Household') + '</button><button type="button" class="ch-chip" onclick="chBulk(false)">👤 Personal</button></div>';
+  }
+  P.rows.forEach(function (r, i) {
+    h += '<div class="ch-row' + (r.skip ? ' skip' : '') + '"><div class="ch-main"><div class="ch-d">' + chEsc(r.desc) + (r.dup ? '<span class="ch-tag">' + (L ? 'ya existe' : 'exists') + '</span>' : '') + '</div>' +
+      '<div class="ch-meta">' + chEsc(FT.date(r.date)) + ' · ' + chEsc(chCatLabel(r.cat)) + (r.type === 'ingreso' ? ' · ' + (L ? 'ingreso' : 'income') : '') + (r.date > FT.todayISO() ? ' · ⏳ ' + (L ? 'pendiente (fecha futura)' : 'pending (future date)') : '') + '</div></div>' +
+      '<div class="ch-amt' + (r.type === 'ingreso' ? ' in' : '') + '">' + (r.type === 'ingreso' ? '+' : '−') + chEsc(FT.money(r.amount, { cents: true })) + '</div>';
+    if (hg && r.type === 'gasto') {
+      h += '<button type="button" class="ch-sc' + (r.hogar === true ? ' onh' : '') + '" onclick="chScope(' + i + ',true)" aria-label="' + (L ? 'Casa' : 'Household') + '">🏠</button>' +
+           '<button type="button" class="ch-sc' + (r.hogar === false ? ' onp' : '') + '" onclick="chScope(' + i + ',false)" aria-label="Personal">👤</button>';
+    }
+    h += '<button type="button" class="ch-x" onclick="chSkip(' + i + ')" aria-label="' + (r.skip ? (L ? 'Incluir' : 'Include') : (L ? 'Quitar' : 'Remove')) + '">' + (r.skip ? '↩' : '✕') + '</button></div>';
+    if (editable && !r.skip) {
+      h += '<div class="ch-edit"><input class="w2" type="text" value="' + chEsc(r.desc) + '" onchange="chEdit(' + i + ',\'desc\',this.value)">' +
+        '<input type="number" step="0.01" min="0" value="' + r.amount + '" onchange="chEdit(' + i + ',\'amount\',this.value)">' +
+        '<input type="date" value="' + chEsc(r.date) + '" onchange="chEdit(' + i + ',\'date\',this.value)">' +
+        '<select class="w2" onchange="chEdit(' + i + ',\'cat\',this.value)">' + CH_CATS.map(function (c, k) { return '<option value="' + k + '"' + (k === r.cat ? ' selected' : '') + '>' + chEsc(c[L ? 1 : 2]) + '</option>'; }).join('') + '</select></div>';
+    }
+  });
+  var accts = FT.checking();
+  if (accts.length) {
+    h += '<div style="margin-top:10px"><div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">' + (L ? 'Cuenta (de donde sale / a donde entra)' : 'Account (paid from / deposited to)') + '</div>' +
+      '<select class="ch-sel" onchange="chAcct(this.value)"><option value="">' + (L ? 'Sin cuenta' : 'No account') + '</option>' +
+      accts.map(function (a) { return '<option value="' + chEsc(a.id) + '"' + (String(a.id) === String(P.acctId) ? ' selected' : '') + '>' + chEsc(a.name) + (a.hogar ? ' 🏠' : '') + ' — ' + chEsc(FT.money(a.amount, { cents: true })) + '</option>'; }).join('') + '</select></div>';
+  }
+  if (unresolved) h += '<div class="ch-warn">⚠️ ' + (L ? unresolved + ' sin elegir 🏠 Casa o 👤 Personal.' : unresolved + ' still need 🏠 Household or 👤 Personal.') + '</div>';
+  h += '<div style="font-size:12px;color:var(--text2);margin:10px 0">' + live.length + (L ? ' por guardar' : ' to save') + (gasto ? ' · ' + (L ? 'gastos ' : 'expenses ') + chEsc(FT.money(gasto, { cents: true })) : '') + (ingreso ? ' · ' + (L ? 'ingresos ' : 'income ') + chEsc(FT.money(ingreso, { cents: true })) : '') + '</div>' +
+    '<button type="button" class="ft-btn ft-btn-primary tap" onclick="chSave()"' + (live.length ? '' : ' disabled') + '>✓ ' + (L ? 'Guardar ' : 'Save ') + live.length + '</button>' +
+    '<button type="button" class="ft-btn ft-btn-ghost tap" onclick="chDiscard()">' + (L ? 'Descartar' : 'Discard') + '</button></div>';
+  return h;
+}
+function chScope(i, v) { if (CH.prop && CH.prop.rows[i]) { CH.prop.rows[i].hogar = v; chRender(true); } }
+function chBulk(v) { if (!CH.prop) return; CH.prop.rows.forEach(function (r) { if (r.type === 'gasto' && !r.skip) r.hogar = v; }); chRender(true); }
+function chSkip(i) { if (CH.prop && CH.prop.rows[i]) { CH.prop.rows[i].skip = !CH.prop.rows[i].skip; chRender(true); } }
+function chAcct(v) { if (CH.prop) CH.prop.acctId = v; }
+function chEdit(i, f, v) {
+  var r = CH.prop && CH.prop.rows[i]; if (!r) return;
+  if (f === 'desc') r.desc = String(v).slice(0, 80);
+  else if (f === 'amount') { var n = Math.abs(parseFloat(v) || 0); if (n) r.amount = n; }
+  else if (f === 'date') { if (chValidDate(v)) r.date = v; }
+  else if (f === 'cat') r.cat = parseInt(v, 10) || 0;
+  chRender(true);
+}
+function chDiscard() { CH.prop = null; chRender(); }
+
+async function chSave() {
+  var P = CH.prop; if (!P || CH.saving) return;
+  CH.saving = true;
+  try { await chDoSave(P); } finally { CH.saving = false; }
+}
+async function chDoSave(P) {
+  var L = es(), rows = P.rows.filter(function (r) { return !r.skip; });
+  if (!rows.length) return;
+  if (rows.some(function (r) { return r.type === 'gasto' && r.hogar === null; })) { FT.toast(L ? 'Elige 🏠 Casa o 👤 Personal en cada gasto.' : 'Pick 🏠 Household or 👤 Personal on each expense.'); return; }
+  var acct = P.acctId || '';
+  var today = FT.todayISO();
+  var spend = rows.filter(function (r) { return r.type === 'gasto' && r.date <= today; }).reduce(function (a, r) { return a + r.amount; }, 0);
+  if (acct && spend > 0) {
+    var od = FT.checkOverdraft(acct, spend);
+    if (!od.ok) {
+      var okGo = await FT.confirm(L ? 'Esa cuenta solo tiene ' + FT.money(od.libre, { cents: true }) + ' libres y estos gastos suman ' + FT.money(spend, { cents: true }) + '. ¿Guardar de todos modos?' : 'That account only has ' + FT.money(od.libre, { cents: true }) + ' free and these expenses total ' + FT.money(spend, { cents: true }) + '. Save anyway?');
+      if (!okGo) return;
+    }
+  }
+  var saved = 0, tot = 0, lastId = 0;
+  rows.forEach(function (r) {
+    // FT.addEntry usa Date.now() como id: en lote hay que garantizar ids distintos.
+    while (Date.now() <= lastId) { /* espera 1 ms */ }
+    var e = FT.addEntry({ type: r.type, desc: r.desc, amount: r.amount, date: r.date, cat: r.type === 'gasto' ? chCatLabel(r.cat) : undefined, hogar: r.hogar === true, checkingAccountId: acct || undefined, incomeKind: r.type === 'ingreso' ? 'extra' : undefined });
+    if (e) { saved++; lastId = e.id; if (r.type === 'gasto') tot += r.amount; }
+  });
+  CH.prop = null;
+  FT.chatAppend('assistant', (L ? '✅ Guardé ' + saved + ' movimiento' + (saved === 1 ? '' : 's') + (tot ? ' (gastos ' + FT.money(tot, { cents: true }) + ')' : '') + '. Los ves en Historial; ahí puedes editar o borrar cualquiera.' : '✅ Saved ' + saved + ' movement' + (saved === 1 ? '' : 's') + (tot ? ' (expenses ' + FT.money(tot, { cents: true }) + ')' : '') + '. You can see them in History, where you can edit or delete any of them.'));
+  FT.toast(L ? '✓ Guardado' : '✓ Saved');
+  chRender();
+}
+
+/* ── Pantalla ── */
+function chRender(keepScroll) {
+  var L = es(), hist = FT.chatHistory(), msgs = document.getElementById('chMsgs'); if (!msgs) return;
+  var h = '';
+  if (!hist.length) {
+    h += '<div class="ch-m bot">' + (L ? '¡Hola! Sube un recibo, una foto, un estado de cuenta (PDF) o un CSV, o escríbeme: «gasté 40 en gasolina, casa». También puedes preguntarme cómo vas, qué puedes gastar o cómo va la casa.' : 'Hi! Upload a receipt, photo, bank statement (PDF) or CSV, or type: "spent 40 on gas, household". You can also ask how you are doing, what you can spend or how the household is doing.') + '</div>' +
+      '<div class="ch-chips">' + [L ? 'Gasté 40 en gasolina' : 'Spent 40 on gas', L ? '¿Cómo voy este mes?' : 'How am I doing this month?', L ? '¿Qué puedo gastar?' : 'What can I spend?'].concat(FT.hogarConnected() ? [L ? '¿Cómo va la casa?' : 'How is the household?'] : [])
+        .map(function (q) { return '<button type="button" class="ch-chip" onclick="chSend(this.textContent)">' + chEsc(q) + '</button>'; }).join('') + '</div>';
+  } else {
+    h += hist.filter(function (m) { return m.role === 'user' || m.role === 'assistant'; }).slice(-30).map(function (m) { return '<div class="ch-m ' + (m.role === 'assistant' ? 'bot' : 'user') + '">' + chEsc(m.text) + '</div>'; }).join('');
+  }
+  if (CH.sending) h += '<div class="ch-typing">' + (L ? 'Analizando…' : 'Analyzing…') + '</div>';
+  msgs.innerHTML = h;
+  document.getElementById('chProp').innerHTML = chPropHTML();
+  document.getElementById('chErr').innerHTML = CH.err ? '<div class="ch-err">⚠️ ' + chEsc(CH.err) + '</div>' : '';
+  document.getElementById('chFile').innerHTML = CH.file ? '<div class="ch-file">📎 <span>' + chEsc(CH.file.name) + '</span><button type="button" class="ch-x" onclick="CH.file=null;chRender(true)">✕</button></div>' : '';
+  var ta = document.getElementById('chTxt');
+  ta.placeholder = L ? 'Escribe un gasto o pregunta algo…' : 'Type an expense or ask something…';
+  document.getElementById('chSendBtn').disabled = CH.sending;
+  if (!keepScroll) window.scrollTo(0, document.body.scrollHeight);
+}
+
+function chInit() {
+  var ta = document.getElementById('chTxt'), fi = document.getElementById('chFileInput');
+  ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); chSend(); } });
+  document.getElementById('chSendBtn').onclick = function () { chSend(); };
+  document.getElementById('chAttach').onclick = function () { fi.click(); };
+  fi.addEventListener('change', function () {
+    var f = fi.files && fi.files[0]; fi.value = '';
+    if (!f) return;
+    chReadFile(f).then(function (r) { CH.file = r; CH.err = null; chRender(true); }).catch(function (e) { CH.err = e.message; chRender(true); });
+  });
+}
+
 document.addEventListener('ft:ready', function () {
   var t = function () { return FT.lang === 'es' ? 'Escanear Recibo' : 'Scan Receipt'; };
-  var sh = FT.shell({ active: '', title: t() });
+  var sh = FT.shell({ active: 'asistente', title: t() }); // 'asistente': oculta el botón 💬 (ya estás en el chat)
   document.addEventListener('ft:langchange', function () { sh.setTitle(t()); FT.applyLang(document); });
 
   showStep('upload');
+  chInit();
+  if (location.hash === '#chat') setTab('chat');
 
   if (!FT.isPremium()) {
     var uploadZone = document.getElementById('uploadZone');
