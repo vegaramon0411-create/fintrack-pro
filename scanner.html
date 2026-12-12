@@ -478,7 +478,7 @@ var CH_CATS = [
   ['Viajes', '✈️ Viajes', '✈️ Travel'], ['Mantenimiento', '🔧 Mantenimiento', '🔧 Maintenance'],
   ['Otros', '📦 Otros', '📦 Other']
 ];
-var CH_MAX_FILE = 3200000, CH_MAX_TEXT = 300000;
+var CH_MAX_FILE = 2500000, CH_MAX_TEXT = 300000;
 
 function chEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 function chCatIdx(key) {
@@ -572,7 +572,7 @@ function chReadFile(f) {
     var isText = !isImg && !isPdf && (type.indexOf('text/') === 0 || /[.](csv|txt|tsv)$/.test(low));
     if (!isImg && !isPdf && !isText) { reject(new Error(es() ? 'Solo acepto fotos, PDF, CSV o TXT.' : 'Only photos, PDF, CSV or TXT are supported.')); return; }
     if (isImg) { compressImage(f, 1600, 0.78).then(function (d) { resolve({ name: name, kind: 'image', data: d.split(',')[1], mediaType: 'image/jpeg' }); }).catch(function () { reject(new Error(es() ? 'No pude leer la foto (archivo de imagen).' : 'Could not read the photo (image file).')); }); return; }
-    if (f.size > CH_MAX_FILE) { reject(new Error(es() ? 'El archivo es muy grande (máximo 3 MB). Súbelo por partes.' : 'File is too large (3 MB max). Upload it in parts.')); return; }
+    if (f.size > CH_MAX_FILE) { reject(new Error(es() ? 'El archivo es muy grande (máximo 2.5 MB). Súbelo por partes.' : 'File is too large (2.5 MB max). Upload it in parts.')); return; }
     var rd = new FileReader();
     rd.onerror = function () { reject(new Error(es() ? 'No pude leer el archivo.' : 'Could not read the file.')); };
     if (isPdf) { rd.onload = function () { resolve({ name: name, kind: 'pdf', data: String(rd.result).split(',')[1], mediaType: 'application/pdf' }); }; rd.readAsDataURL(f); }
