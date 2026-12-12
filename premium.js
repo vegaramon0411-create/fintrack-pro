@@ -5456,7 +5456,7 @@ var MORE_GROUPS = [
   { key: 'money_group_your', items: [['l_ahorro', 'ahorro.html', '💵'], ['l_emergencia', 'emergencia.html', '🛡️'], ['l_inversiones', 'inversiones.html', '🏦'], ['l_metas', 'metas.html', '🎯']] },
   { key: 'money_group_debts', items: [['l_deudas', 'deudas.html', '💳'], ['l_suscripciones', 'suscripciones.html', '🔄'], ['l_servicios', 'servicios.html', '🏠'], ['l_recurrentes', 'recurrentes.html', '♻️']] },
   { key: 'money_group_input', items: [['l_scanner', 'scanner.html', '📷'], ['l_importar', 'importar.html', '📥']] },
-  { key: 'money_group_analysis', items: [['l_reporte', 'reporte.html', '📄'], ['l_asistente', 'asistente.html', '💬']] },
+  { key: 'money_group_analysis', items: [['l_reporte', 'reporte.html', '📄'], ['l_asistente', 'scanner.html#chat', '💬']] },
   { key: 'money_group_account', items: [['l_perfil', 'perfil.html', '👤'], ['l_config', 'config.html', '⚙️'], ['l_saldos', 'onboarding.html', '🧮']] }
 ];
 
@@ -5589,7 +5589,7 @@ FT.shell = function (opts) {
     fab.setAttribute('aria-label', FT.t('l_asistente'));
     var credLeft = FT.creditsLeft();
     fab.innerHTML = '💬' + (FT.isPremium() && credLeft > 0 ? '<span class="ft-fab-badge">' + credLeft + '</span>' : '');
-    fab.addEventListener('click', function () { FT.go('asistente.html'); });
+    fab.addEventListener('click', function () { FT.go('scanner.html#chat'); });
     document.body.appendChild(fab);
   }
 
@@ -6621,7 +6621,62 @@ FT.buildFinanceContext = function () {
   L.push(hogarOn
     ? (es ? 'Hogar compartido: conectado.' : 'Shared household: connected.')
     : (es ? 'Hogar compartido: no conectado — todos los datos de arriba son solo de este usuario.' : 'Shared household: not connected — all data above is this user only.'));
-  return L.join('\n');
+  var hogarBlock = FT.buildHogarContext();
+  return L.join('\n') + (hogarBlock ? '\n' + hogarBlock : '');
+};
+
+/** Resumen de LA CASA para el Asistente (separado del bloque personal). Solo usa lo que el hogar ya comparte
+ *  entre los dos: gastos marcados hogar (los míos y la copia de mi pareja), cuentas conjuntas, metas/fondos
+ *  del hogar y el presupuesto (% del ingreso). NUNCA toca ingresos extra, cuentas ni gastos personales de mi pareja. */
+FT.buildHogarContext = function () {
+  if (!FT.hogarConnected()) return '';
+  var es = FT.lang === 'es', h = FT.hogar(), u = FT.user() || {}, pp = FT.partnerProfile();
+  var pName = h.partnerName || (es ? 'Tu pareja' : 'Your partner'), meName = u.name || (es ? 'Yo' : 'Me');
+  var now = new Date(), y = now.getFullYear(), m = now.getMonth();
+  function inMonth(t) {
+    if (!t || !t.date) return false;
+    var p = String(t.date).split(/[-T]/);
+    return parseInt(p[0], 10) === y && (parseInt(p[1], 10) - 1) === m;
+  }
+  function shared(t) { return t && t.hogar === true && inMonth(t) && (t.type === 'gasto' || t.type === 'suscripcion' || t.type === 'hipoteca'); }
+  var mine = FT.txs().filter(function (t) { return shared(t) && !FT.isPending(t); });
+  var theirs = (pp && pp.data && pp.data.transactions) ? pp.data.transactions.filter(function (t) { return shared(t) && !FT.isPending(t); }) : [];
+  function sum(l) { return l.reduce(function (a, t) { return a + (parseFloat(t.amount) || 0); }, 0); }
+  var mineT = sum(mine), theirsT = sum(theirs), total = mineT + theirsT;
+  var byCat = {};
+  mine.concat(theirs).forEach(function (t) {
+    var c = String(t.cat || (es ? 'Otros' : 'Other')).replace(/^\S+\s*/, '');
+    byCat[c] = (byCat[c] || 0) + (parseFloat(t.amount) || 0);
+  });
+  var top = Object.keys(byCat).map(function (c) { return { c: c, a: byCat[c] }; }).sort(function (a, b) { return b.a - a.a; }).slice(0, 6);
+  var myInc = parseFloat(u.income) || 0, hisInc = pp ? (parseFloat(pp.income) || 0) : 0;
+  var pctHogar = (parseFloat(h.payPctHogar) || 50) + (parseFloat(h.saveHogarPct) || 10);
+  var budget = (myInc + hisInc) * pctHogar / 100;
+  var myAport = myInc * pctHogar / 100, hisAport = hisInc * pctHogar / 100;
+  var L = [];
+  L.push('');
+  L.push('=== ' + (es ? 'LA CASA (compartida con ' + pName + ' — los dos la ven)' : 'THE HOUSEHOLD (shared with ' + pName + ' — both see it)').toUpperCase() + ' ===');
+  L.push(es
+    ? 'Lo de arriba es SOLO personal de ' + meName + '. Lo de la casa va aparte: no los mezcles al responder. De ' + pName + ' solo conoces lo que la casa comparte (no tienes acceso a sus cuentas ni gastos personales).'
+    : 'Everything above is personal to ' + meName + ' ONLY. The household is separate: do not mix them when answering. About ' + pName + ' you only know what the household shares (you have no access to their personal accounts or spending).');
+  if (budget > 0) {
+    L.push((es ? 'Presupuesto de la casa este mes' : 'Household budget this month') + ': ' + FT.money(budget) + ' (' + pctHogar + '% ' + (es ? 'del ingreso de los dos' : 'of the combined income') + '). ' +
+      (es ? 'Aporta cada quien (según su %)' : 'Each contributes (by %)') + ': ' + meName + ' ' + FT.money(myAport) + ', ' + pName + ' ' + FT.money(hisAport) + '.');
+  } else {
+    L.push(es ? 'Presupuesto de la casa: no se puede calcular (falta el ingreso de alguno).' : 'Household budget: cannot be computed (an income is missing).');
+  }
+  L.push((es ? 'Gastado en la casa este mes' : 'Spent on the household this month') + ': ' + FT.money(total) + ' — ' + meName + ' ' + FT.money(mineT) + ', ' + pName + ' ' + FT.money(theirsT) + '.' +
+    (budget > 0 ? ' ' + (total > budget ? (es ? 'SE PASARON del presupuesto por ' : 'OVER budget by ') + FT.money(total - budget) : (es ? 'Quedan ' : 'Left: ') + FT.money(budget - total) + (es ? ' del presupuesto.' : ' of the budget.')) : ''));
+  if (top.length) L.push((es ? 'Categorías de la casa con más gasto' : 'Top household categories') + ': ' + top.map(function (c) { return c.c + ' ' + FT.money(c.a); }).join(', ') + '.');
+  var servs = FT.servicios().filter(function (s) { return !s.paused; });
+  if (servs.length) L.push((es ? 'Servicios de la casa (por mes)' : 'Household services (per month)') + ': ' + servs.slice(0, 8).map(function (s) { return s.name + ' ' + FT.money(s.amount); }).join(', ') + '.');
+  var accts = FT.hogarJointAccounts().concat(FT.partnerJointAccounts());
+  if (accts.length) L.push((es ? 'Cuentas conjuntas' : 'Joint accounts') + ': ' + accts.slice(0, 6).map(function (a) { return a.name + ' ' + FT.money(a.amount); }).join(', ') + '.');
+  var f = FT.hogarFondos();
+  var metas = (f.metas || []).slice(0, 6);
+  if (metas.length) L.push((es ? 'Metas compartidas' : 'Shared goals') + ': ' + metas.map(function (g) { return (g.nombre || '?') + ' ' + FT.money(g.actual || 0) + (es ? ' de ' : ' of ') + FT.money(g.meta || 0); }).join(' | ') + '.');
+  if (f.emerg && (f.emerg.actual || f.emerg.meta)) L.push((es ? 'Fondo de emergencia de la casa' : 'Household emergency fund') + ': ' + FT.money(f.emerg.actual || 0) + (f.emerg.meta ? (es ? ' de ' : ' of ') + FT.money(f.emerg.meta) : '') + '.');
+  return L.join(String.fromCharCode(10));
 };
 
 /* ─────────────────────────────────────────────────────────────────────────
