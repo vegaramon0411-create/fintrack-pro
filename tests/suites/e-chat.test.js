@@ -50,13 +50,16 @@ module.exports = async function (t, lib) {
   await w.chSend('gasté 40 en gasolina, casa');
   t.check('el chat llamó /api/chat con el protocolo de registro', w.__calls.length === 1 && w.__calls[0].url === '/api/chat' && /MODO REGISTRO/.test(w.__calls[0].body.context) && /LA CASA/.test(w.__calls[0].body.context));
   t.check('aparece la tarjeta con $40.00 y nada se guardó todavía', /40\.00/.test(d.getElementById('chProp').textContent) && w.FT.txs().length === 0);
-  t.check('se gastó 1 crédito', w.FT.creditsLeft() === cr0 - 1, cr0 + ' -> ' + w.FT.creditsLeft());
+  t.check('el chat es libre: no gasta créditos', w.FT.creditsLeft() === cr0, cr0 + ' -> ' + w.FT.creditsLeft());
   w.chAcct('c1');
   await w.chSave();
   var txs = w.FT.txs();
   t.check('se guardó 1 gasto del hogar, categoría Gasolina, con la cuenta', txs.length === 1 && txs[0].type === 'gasto' && txs[0].hogar === true && /Gasolina/.test(txs[0].cat) && txs[0].amount === 40 && String(txs[0].checkingAccountId) === 'c1', JSON.stringify(txs[0]));
   t.check('la cuenta bajó $40 (1000 -> 960)', w.FT.checking()[0].amount === 960, String(w.FT.checking()[0].amount));
   t.check('el chat confirma lo guardado y la tarjeta desaparece', /Guardé 1 movimiento/.test(d.getElementById('chMsgs').textContent) && d.getElementById('chProp').innerHTML === '');
+
+  w.FT.set('ft_ai_credits', { month: new Date().toISOString().slice(0, 7), used: 9999, extra: 0 });
+  t.check('con la cuota agotada el chat sigue disponible', w.FT.creditsLeft() === 0);
 
   // ── 4. hogar desconocido: no guarda hasta elegir ──
   mockFetch(w, function () { return { success: true, reply: JSON.stringify({ reply: 'ok', entries: [{ desc: 'Cine', amount: 25, date: today, type: 'gasto', cat: 'Entretenimiento', hogar: null }] }) }; });

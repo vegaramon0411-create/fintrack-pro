@@ -56,6 +56,10 @@
   .fld input:focus,.fld select:focus{border-color:var(--g-main);}
   .fld input.err{border-color:var(--red);}
   .inc-val{font-family:var(--round-font);font-weight:900;font-size:24px;letter-spacing:-1px;text-align:center;color:var(--g-main);margin-bottom:4px;}
+  /* Mismo número grande verde de siempre; ahora es editable (centavos incluidos). */
+  .inc-in{display:flex;align-items:center;justify-content:center;margin-bottom:4px;}
+  .inc-in span{font-family:var(--round-font);font-weight:900;font-size:24px;letter-spacing:-1px;color:var(--g-main);}
+  .inc-in input{width:7.5ch;max-width:60%;text-align:left;border:0;background:transparent;font-family:var(--round-font);font-weight:900;font-size:24px;letter-spacing:-1px;color:var(--g-main);padding:0;margin:0;outline:none;border-radius:0;box-shadow:none;}
   .inc-lbls{display:flex;justify-content:space-between;font-size:9.5px;color:var(--text3);margin-top:3px;}
   input[type=range]{width:100%;accent-color:var(--g-main);}
 
@@ -174,8 +178,8 @@
         <div class="fld"><label data-es="Tu nombre" data-en="Your name">Tu nombre</label><input type="text" id="wName" placeholder="Ramón Vega"></div>
         <div class="fld">
           <label data-es="Ingreso mensual neto" data-en="Monthly net income">Ingreso mensual neto</label>
-          <div class="inc-val" id="wIncVal">$3.000</div>
-          <input type="range" id="wIncome" min="500" max="15000" step="100" value="3000" oninput="onIncome()">
+          <div class="inc-in"><span>$</span><input type="text" id="wIncInput" inputmode="decimal" autocomplete="off" value="3000" aria-label="Ingreso mensual neto" oninput="onIncomeTyped()" onblur="fmtIncome()"></div>
+          <input type="range" id="wIncome" min="500" max="15000" step="1" value="3000" oninput="onIncome()">
           <div class="inc-lbls"><span>$500</span><span data-es="después de impuestos" data-en="after taxes">después de impuestos</span><span>$15.000+</span></div>
         </div>
         <button class="lg-btn primary" onclick="wzGo(2)"><span data-es="Continuar" data-en="Continue">Continuar</span> →</button>
@@ -418,11 +422,23 @@ function wzGo(step) {
   }
   document.querySelector('.lg-scroll').scrollTop = 0;
 }
+function incFmt(n) { return (Math.round(n * 100) % 100 === 0) ? String(Math.round(n)) : n.toFixed(2); }
+/** Desliza (de 1 en 1): llena el campo de escritura. */
 function onIncome() {
   W.income = parseInt(document.getElementById('wIncome').value, 10) || 0;
-  document.getElementById('wIncVal').textContent = FT.money(W.income) + (W.income >= 15000 ? '+' : '');
+  document.getElementById('wIncInput').value = incFmt(W.income);
   renderMethods(); renderDetail();
 }
+/** Escribe el ingreso exacto (con centavos, también arriba de $15,000): mueve el deslizador sin pisar lo que escribes. */
+function onIncomeTyped() {
+  var raw = document.getElementById('wIncInput').value, n = FT.numMoney(raw);
+  if (!isFinite(n) || n < 0) n = 0;
+  n = Math.min(10000000, Math.round(n * 100) / 100);
+  W.income = n;
+  var sl = document.getElementById('wIncome'); sl.value = Math.max(+sl.min, Math.min(+sl.max, Math.round(n)));
+  renderMethods(); renderDetail();
+}
+function fmtIncome() { document.getElementById('wIncInput').value = incFmt(W.income || 0); }
 function setFreq(f) {
   W.freq = f;
   document.querySelectorAll('#wFreq button').forEach(function (b) { b.classList.toggle('on', b.dataset.f === f); });

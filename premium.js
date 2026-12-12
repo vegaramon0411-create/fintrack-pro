@@ -5587,8 +5587,7 @@ FT.shell = function (opts) {
     var fab = document.createElement('button');
     fab.className = 'ft-fab tap';
     fab.setAttribute('aria-label', FT.t('l_asistente'));
-    var credLeft = FT.creditsLeft();
-    fab.innerHTML = '💬' + (FT.isPremium() && credLeft > 0 ? '<span class="ft-fab-badge">' + credLeft + '</span>' : '');
+    fab.innerHTML = '💬'; // el chat es libre: ya no hay contador de créditos
     fab.addEventListener('click', function () { FT.go('scanner.html#chat'); });
     document.body.appendChild(fab);
   }
