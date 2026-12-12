@@ -178,6 +178,24 @@ module.exports = async function (t, lib) {
   var q2 = w.CH.prop.rows;
   t.check('la próxima vez usa lo recordado (aunque la categoría diga otra cosa)', q2[0].hogar === false && q2[0].sug === 'mem' && q2[1].hogar === true && q2[1].sug === 'mem');
 
+  // ── 11. editar o eliminar cualquier fila de un estado de cuenta ──
+  w.CH.prop = null;
+  mockFetch(w, function () { var rows = []; for (var i = 0; i < 6; i++) rows.push({ desc: 'Tienda ' + i, amount: 10 + i, date: today, type: 'gasto', cat: 'Otros', hogar: false }); return { success: true, result: rows }; });
+  w.CH.file = { name: 'e3.csv', kind: 'text', text: 'x' };
+  await w.chSend('');
+  t.check('con 6 filas la lista va compacta (sin paneles abiertos)', d.querySelectorAll('.ch-edit').length === 0 && d.querySelectorAll('.ch-pen').length === 6);
+  w.chOpen(2);
+  t.check('tocar una fila abre su edición (nombre, monto, fecha, tipo, categoría, eliminar)', d.querySelectorAll('.ch-edit').length === 1 && d.querySelectorAll('.ch-edit select').length === 2 && !!d.querySelector('.ch-del'));
+  w.chEdit(2, 'desc', 'Compra de mi hermano'); w.chEdit(2, 'amount', '99.99'); w.chEdit(2, 'cat', '2'); w.chEdit(2, 'type', 'gasto');
+  var r2 = w.CH.prop.rows[2];
+  t.check('se puede cambiar nombre, monto y categoría de cualquier fila', r2.desc === 'Compra de mi hermano' && r2.amount === 99.99 && /Gasolina/.test(w.CH_CATS[r2.cat][1]));
+  w.chRemove(0);
+  t.check('eliminar quita la fila de la lista', w.CH.prop.rows.length === 5 && w.CH.prop.rows[0].desc === 'Tienda 1');
+  var nb = w.FT.txs().length;
+  await w.chSave();
+  var sv = w.FT.txs().slice(nb);
+  t.check('lo guardado refleja las ediciones y no incluye lo eliminado', sv.length === 5 && sv.some(function (x) { return x.desc === 'Compra de mi hermano' && x.amount === 99.99; }) && !sv.some(function (x) { return x.desc === 'Tienda 0'; }));
+
   t.check('sin errores en la pantalla', r.errors.length === 0, r.errors.join(' | '));
   r.close();
 };

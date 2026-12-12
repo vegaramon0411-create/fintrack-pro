@@ -91,6 +91,9 @@
 .ch-sc.onp{border-color:var(--blue);background:var(--blu-dim);}
 .ch-sc.sug{border-style:dashed;opacity:.6;}
 .ch-hint{font-size:11.5px;color:var(--text2);background:var(--g-light);border-radius:9px;padding:7px 10px;margin:8px 0;line-height:1.4;}
+.ch-main{cursor:pointer;}
+.ch-pen{font-size:11px;color:var(--text3);margin-left:3px;}
+.ch-del{border:1.5px solid #f3c9c9;background:#fff5f5;color:var(--red);border-radius:10px;padding:9px 10px;font-size:12.5px;font-weight:700;font-family:inherit;cursor:pointer;}
 .ch-x{border:0;background:transparent;font-size:15px;color:var(--text3);cursor:pointer;padding:4px 6px;font-family:inherit;}
 .ch-tag{display:inline-block;font-size:10px;font-weight:700;background:var(--amb-dim);color:#8a5a00;border-radius:6px;padding:1px 6px;margin-left:5px;}
 .ch-edit{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 0 10px;}
@@ -686,7 +689,7 @@ function chDefaultAcct() {
 /* ── Tarjeta de confirmación ── */
 function chPropHTML() {
   var P = CH.prop; if (!P) return '';
-  var L = es(), hg = FT.hogarConnected(), editable = P.rows.length <= 3;
+  var L = es(), hg = FT.hogarConnected(), autoOpen = P.rows.length <= 3;
   var live = P.rows.filter(function (r) { return !r.skip; });
   var gasto = live.filter(function (r) { return r.type === 'gasto'; }).reduce(function (a, r) { return a + r.amount; }, 0);
   var ingreso = live.filter(function (r) { return r.type === 'ingreso'; }).reduce(function (a, r) { return a + r.amount; }, 0);
@@ -696,7 +699,8 @@ function chPropHTML() {
     h += '<div class="ch-bulk">' + (L ? 'Marcar todo como:' : 'Mark all as:') + ' <button type="button" class="ch-chip" onclick="chBulk(true)">🏠 ' + (L ? 'Casa' : 'Household') + '</button><button type="button" class="ch-chip" onclick="chBulk(false)">👤 Personal</button></div>';
   }
   P.rows.forEach(function (r, i) {
-    h += '<div class="ch-row' + (r.skip ? ' skip' : '') + '"><div class="ch-main"><div class="ch-d">' + chEsc(r.desc) + (r.dup ? '<span class="ch-tag">' + (L ? 'ya existe' : 'exists') + '</span>' : '') + '</div>' +
+    var isOpen = r.open === true || (r.open === undefined && autoOpen && !r.skip);
+    h += '<div class="ch-row' + (r.skip ? ' skip' : '') + '"><div class="ch-main" onclick="chOpen(' + i + ')" role="button" aria-label="' + (L ? 'Editar' : 'Edit') + '"><div class="ch-d">' + chEsc(r.desc) + ' <span class="ch-pen">' + (isOpen ? '▴' : '✎') + '</span>' + (r.dup ? '<span class="ch-tag">' + (L ? 'ya existe' : 'exists') + '</span>' : '') + '</div>' +
       '<div class="ch-meta">' + chEsc(FT.date(r.date)) + ' · ' + chEsc(chCatLabel(r.cat)) + (r.type === 'ingreso' ? ' · ' + (L ? 'ingreso' : 'income') : '') + (r.sug ? ' · ' + (r.sug === 'mem' ? (L ? 'recordado' : 'remembered') : (L ? 'sugerido' : 'suggested')) : '') + (r.date > FT.todayISO() ? ' · ⏳ ' + (L ? 'pendiente (fecha futura)' : 'pending (future date)') : '') + '</div></div>' +
       '<div class="ch-amt' + (r.type === 'ingreso' ? ' in' : '') + '">' + (r.type === 'ingreso' ? '+' : '−') + chEsc(FT.money(r.amount, { cents: true })) + '</div>';
     if (hg && r.type === 'gasto') {
@@ -705,11 +709,13 @@ function chPropHTML() {
            '<button type="button" class="ch-sc' + (r.hogar === false ? ' onp' : '') + sg + '" onclick="chScope(' + i + ',false)" aria-label="Personal">👤</button>';
     }
     h += '<button type="button" class="ch-x" onclick="chSkip(' + i + ')" aria-label="' + (r.skip ? (L ? 'Incluir' : 'Include') : (L ? 'Quitar' : 'Remove')) + '">' + (r.skip ? '↩' : '✕') + '</button></div>';
-    if (editable && !r.skip) {
+    if (isOpen) {
       h += '<div class="ch-edit"><input class="w2" type="text" value="' + chEsc(r.desc) + '" onchange="chEdit(' + i + ',\'desc\',this.value)">' +
         '<input type="number" step="0.01" min="0" value="' + r.amount + '" onchange="chEdit(' + i + ',\'amount\',this.value)">' +
         '<input type="date" value="' + chEsc(r.date) + '" onchange="chEdit(' + i + ',\'date\',this.value)">' +
-        '<select class="w2" onchange="chEdit(' + i + ',\'cat\',this.value)">' + CH_CATS.map(function (c, k) { return '<option value="' + k + '"' + (k === r.cat ? ' selected' : '') + '>' + chEsc(c[L ? 1 : 2]) + '</option>'; }).join('') + '</select></div>';
+        '<select onchange="chEdit(' + i + ',\'type\',this.value)"><option value="gasto"' + (r.type === 'gasto' ? ' selected' : '') + '>' + (L ? 'Gasto' : 'Expense') + '</option><option value="ingreso"' + (r.type === 'ingreso' ? ' selected' : '') + '>' + (L ? 'Ingreso' : 'Income') + '</option></select>' +
+        '<select onchange="chEdit(' + i + ',\'cat\',this.value)">' + CH_CATS.map(function (c, k) { return '<option value="' + k + '"' + (k === r.cat ? ' selected' : '') + '>' + chEsc(c[L ? 1 : 2]) + '</option>'; }).join('') + '</select>' +
+        '<button type="button" class="ch-del w2" onclick="chRemove(' + i + ')">🗑️ ' + (L ? 'Eliminar de la lista (no es mío / no se guarda)' : 'Remove from the list (not mine / not saved)') + '</button></div>';
     }
   });
   var accts = FT.checking();
@@ -728,6 +734,12 @@ function chPropHTML() {
 }
 function chScope(i, v) { if (CH.prop && CH.prop.rows[i]) { CH.prop.rows[i].hogar = v; CH.prop.rows[i].sug = null; chRender(true); } }
 function chBulk(v) { if (!CH.prop) return; CH.prop.rows.forEach(function (r) { if (r.type === 'gasto' && !r.skip) { r.hogar = v; r.sug = null; } }); chRender(true); }
+function chOpen(i) {
+  var r = CH.prop && CH.prop.rows[i]; if (!r) return;
+  var cur = r.open === true || (r.open === undefined && CH.prop.rows.length <= 3 && !r.skip);
+  r.open = !cur; chRender(true);
+}
+function chRemove(i) { if (CH.prop && CH.prop.rows[i]) { CH.prop.rows.splice(i, 1); if (!CH.prop.rows.length) CH.prop = null; chRender(true); } }
 function chSkip(i) { if (CH.prop && CH.prop.rows[i]) { CH.prop.rows[i].skip = !CH.prop.rows[i].skip; chRender(true); } }
 function chAcct(v) { if (CH.prop) CH.prop.acctId = v; }
 function chEdit(i, f, v) {
@@ -736,6 +748,7 @@ function chEdit(i, f, v) {
   else if (f === 'amount') { var n = Math.abs(parseFloat(v) || 0); if (n) r.amount = n; }
   else if (f === 'date') { if (chValidDate(v)) r.date = v; }
   else if (f === 'cat') r.cat = parseInt(v, 10) || 0;
+  else if (f === 'type') { r.type = v === 'ingreso' ? 'ingreso' : 'gasto'; if (r.type === 'gasto' && FT.hogarConnected() && typeof r.hogar !== 'boolean') r.hogar = null; if (r.type === 'ingreso') r.sug = null; }
   chRender(true);
 }
 function chDiscard() { CH.prop = null; chRender(); }
