@@ -49,6 +49,15 @@
   .item .hd .rm{background:none;border:none;color:var(--red);font-size:12px;font-weight:800;cursor:pointer;font-family:var(--ui-font);padding:4px 6px;}
   .item label{display:block;font-size:11px;font-weight:800;color:var(--text2);margin:8px 0 4px;}
   .item input,.item select{width:100%;box-sizing:border-box;background:#fff;border:1.5px solid var(--hair);border-radius:10px;padding:11px 12px;font-size:14px;font-family:var(--ui-font);min-width:0;}
+  /* Interruptor estilo iPhone para "¿De quién es?" (un toque, sin saltar la pantalla). */
+  .sw-row{display:flex;align-items:center;gap:12px;background:#fff;border:1.5px solid var(--hair);border-radius:12px;padding:10px 12px;margin-top:8px;}
+  .sw-row .tx{flex:1;min-width:0;}
+  .sw-row .tx b{display:block;font-size:13px;font-weight:800;}
+  .sw-row .tx small{display:block;font-size:11px;color:var(--text3);margin-top:1px;line-height:1.35;}
+  .sw{position:relative;flex:0 0 auto;width:51px;height:31px;border:0;border-radius:999px;background:#E3E3E8;cursor:pointer;padding:0;transition:background .2s;-webkit-tap-highlight-color:transparent;}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgba(0,0,0,.28);transition:transform .2s;}
+  .sw.on{background:var(--g-main);}
+  .sw.on::after{transform:translateX(20px);}
   .item .seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
   .item .seg button{padding:9px 4px;border-radius:10px;border:1.5px solid var(--hair);background:#fff;font-size:12px;font-weight:800;font-family:var(--ui-font);color:var(--text2);cursor:pointer;}
   .item .seg button.on{border-color:var(--g-main);background:var(--g-light);color:var(--g-dark);}
@@ -155,8 +164,10 @@ function removeItem(list, uid) {
 function findItem(list, uid) { return S[list].find(function (x) { return x.uid === uid; }); }
 
 /* ─── Render ─── */
+var _obShownStep = -1;
 function renderStep() {
   var st = STEPS[S.step], L = FT.lang === 'es';
+  var keepY = (_obShownStep === S.step) ? (window.pageYOffset || document.documentElement.scrollTop || 0) : 0; // mismo paso (interruptor, agregar, quitar): no saltar arriba
   var titles = {
     cuentas: ['🏦 ¿Dónde tienes tu dinero?', '🏦 Where is your money?', 'Agrega cada cuenta de tu banco o tu efectivo, con lo que tiene hoy. Puedes agregar todas las que quieras.', 'Add each bank account or your cash, with what it holds today. You can add as many as you want.'],
     ahorros: ['💵 ¿Qué tienes ahorrado?', '💵 What have you saved?', 'Ahorro libre, fondo de emergencia o dinero apartado para algo. Si no tienes, sigue al siguiente.', 'Free savings, emergency fund or money set aside for something. If you have none, go on to the next one.'],
@@ -223,7 +234,8 @@ function renderStep() {
   if (st.k === 'cuentas') { renderHogarCard(); }
   updTotals();
   renderFoot();
-  try { window.scrollTo(0, 0); } catch (e) {}
+  _obShownStep = S.step;
+  try { window.scrollTo(0, keepY); } catch (e) {}
 }
 
 function nameField(a, ph) { return '<label>' + T('Nombre', 'Name') + '</label><input data-f="name" data-uid="' + a.uid + '" type="text" placeholder="' + esc(ph || '') + '" value="' + esc(a.name) + '">'; }
@@ -235,14 +247,14 @@ function acctHtml(a) {
   return '<div class="item" data-list="accounts">' + head(k.ico, T(k.es, k.en), 'accounts', a) +
     nameField(a, T('Ej. Mi cuenta de SoFi', 'E.g. My SoFi account')) + amtField(a, T('¿Cuánto tiene hoy?', 'How much is in it today?')) +
     (FT.hogarConnected() || FT.hogar().pendingInvite
-      ? '<label>' + T('¿De quién es?', 'Whose is it?') + '</label><div class="seg"><button type="button" data-own="' + a.uid + ':0" class="' + (!a.hogar ? 'on' : '') + '">👤 ' + T('Mía', 'Mine') + '</button><button type="button" data-own="' + a.uid + ':1" class="' + (a.hogar ? 'on' : '') + '">🏠 ' + T('Conjunta', 'Joint') + '</button></div>'
+      ? '<div class="sw-row"><div class="tx"><b>' + (a.hogar ? '🏠 ' + T('Cuenta conjunta', 'Joint account') : '👤 ' + T('Cuenta mía', 'My account')) + '</b><small>' + (a.hogar ? T('De los dos: tu pareja también la ve.', 'Shared: your partner sees it too.') : T('Solo tuya. Activa el interruptor si es de los dos.', 'Only yours. Turn the switch on if it is shared.')) + '</small></div>' + '<button type="button" class="sw' + (a.hogar ? ' on' : '') + '" role="switch" aria-checked="' + (a.hogar ? 'true' : 'false') + '" data-own="' + a.uid + ':' + (a.hogar ? 0 : 1) + '"></button></div>'
       : '') + '</div>';
 }
 ﻿function savHtml(a) {
   var k = SAV_KINDS[a.kind];
   // Con hogar: emergencia y metas se eligen Mías o Del hogar (las del hogar son de los dos y las ve tu pareja); el ahorro libre es siempre personal.
   var own = (obHogarOn() && a.kind !== 'ahorro' && !(a.kind === 'emergencia' && obHogarEmergExists()))
-    ? '<label>' + T('¿De quién es?', 'Whose is it?') + '</label><div class="seg"><button type="button" data-sown="' + a.uid + ':0" class="' + (!a.hogar ? 'on' : '') + '">👤 ' + T('Mío', 'Mine') + '</button><button type="button" data-sown="' + a.uid + ':1" class="' + (a.hogar ? 'on' : '') + '">🏠 ' + T('Del hogar', 'Household') + '</button></div>' + (a.hogar ? '<div class="mini-note" style="margin-top:6px">' + T('De los dos: tu pareja también lo ve.', 'Shared: your partner sees it too.') + '</div>' : '') : '';
+    ? '<div class="sw-row"><div class="tx"><b>' + (a.hogar ? '🏠 ' + T('Del hogar', 'Household') : '👤 ' + T('Mío', 'Mine')) + '</b><small>' + (a.hogar ? T('De los dos: tu pareja también lo ve.', 'Shared: your partner sees it too.') : T('Solo tuyo. Activa el interruptor si es de los dos.', 'Only yours. Turn the switch on if it is shared.')) + '</small></div>' + '<button type="button" class="sw' + (a.hogar ? ' on' : '') + '" role="switch" aria-checked="' + (a.hogar ? 'true' : 'false') + '" data-sown="' + a.uid + ':' + (a.hogar ? 0 : 1) + '"></button></div>' : '';
   return '<div class="item" data-list="savings">' + head(k.ico, T(k.es, k.en), 'savings', a) +
     nameField(a, a.kind === 'meta' ? T('Ej. Vacaciones', 'E.g. Vacation') : '') + amtField(a, T('¿Cuánto tienes ahí hoy?', 'How much is in it today?')) + own +
     (a.kind === 'meta' ? '<label>' + T('¿Cuánto quieres juntar? (opcional)', 'How much do you want to save? (optional)') + '</label><input data-f="target" data-uid="' + a.uid + '" type="text" inputmode="decimal" placeholder="$0.00" value="' + esc(a.target || '') + '"><div class="mini-note" style="font-size:11px;opacity:.7;margin-top:4px">' + T('Si lo dejas vacío queda como apartado, sin meta.', 'Leave it empty to keep it as a set-aside, with no goal.') + '</div>' : '') + '</div>';
