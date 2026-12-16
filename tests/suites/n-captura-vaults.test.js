@@ -7,6 +7,17 @@ module.exports = async function (t, lib) {
   var save = function () { return last('.ft-modal-foot [data-save]'); };
   var fakeFiles = function (inp, n) { var fs = []; for (var i = 0; i < n; i++) fs.push({ name: 'c' + i + '.png', type: 'image/png' }); Object.defineProperty(inp, 'files', { value: fs, configurable: true }); inp.dispatchEvent(new w.Event('change', { bubbles: true })); };
 
+  // ── las piezas reales existen (los demas tests las reemplazan por simulaciones) ──
+  t.check('existen las funciones reales de lectura: _bcRead, _bcAsk, _bcParse, _bcMerge, _bcQuota, _bcLeft', ['_bcRead', '_bcAsk', '_bcParse', '_bcMerge', '_bcQuota', '_bcLeft', '_bcNum'].every(function (k) { return typeof FT[k] === 'function'; }));
+  // si leer la imagen truena de golpe, no se queda cargando para siempre
+  FT.set('ft_bc_quota', { d: FT.todayISO(), n: 0 });
+  FT._bcRead = function () { throw new Error('boom'); };
+  lib.click(w, d.getElementById('wCapture'));
+  fakeFiles(last('.ft-modal-box #bcFile'), 2);
+  await lib.sleep(80);
+  t.check('si la lectura falla de golpe vuelve a la guia y no queda en "Leyendo..."', !!last('.ft-modal-box .bc-phone') && !save().disabled && FT.get('ft_bc_quota', {}).n === 0);
+  FT.closeTop();
+
   // ── una cuenta de ahorro con vaults: nunca se cuenta el total de la cuenta ──
   var sav = FT._bcParse({ accounts: [
     { name: 'Savings ••••9193', balance: 5006, type: 'ahorro', joint: false, available: 5.8, vaults: [
