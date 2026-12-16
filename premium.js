@@ -7076,6 +7076,28 @@ FT._bcMerge = function (lists) {
   });
   return groups.reduce(function (a, g) { return a.concat(g); }, []).slice(0, 80);
 };
+/** Lee y reduce la imagen (max 1100 px) -> base64 JPEG sin prefijo. Se puede reemplazar en pruebas.
+ *  Usa un URL temporal (no copia la foto entera a texto) y se rinde a los 25 s en vez de quedarse colgada. */
+FT._bcRead = function (file) {
+  return new Promise(function (resolve, reject) {
+    var url, done = false, img = new Image();
+    function end(err, val) { if (done) return; done = true; clearTimeout(to); try { URL.revokeObjectURL(url); } catch (e) {} err ? reject(err) : resolve(val); }
+    var to = setTimeout(function () { end(new Error('timeout-img')); }, 25000);
+    try { url = URL.createObjectURL(file); } catch (e) { return end(e); }
+    img.onerror = function () { end(new Error('img')); };
+    img.onload = function () {
+      try {
+        var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, max = 1100;
+        if (w > max) { h = Math.round(h * max / w); w = max; }
+        var c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        var out = c.toDataURL('image/jpeg', 0.8).split(',')[1]; c.width = c.height = 0;
+        end(null, out);
+      } catch (e) { end(e); }
+    };
+    img.src = url;
+  });
+};
 /** Manda una imagen a /api/scan y devuelve las cuentas leidas. Se puede reemplazar en pruebas. */
 FT._bcAsk = function (b64) {
   var prompt = 'Lee esta captura de pantalla de una app de banco. Devuelve SOLO un objeto JSON crudo (sin markdown ni explicación): ' +
@@ -7087,8 +7109,9 @@ FT._bcAsk = function (b64) {
     '4) joint es true si la cuenta es conjunta o compartida ("Joint", "Conjunta", "Shared"), false si es individual. ' +
     '5) En name NUNCA pongas números de cuenta o tarjeta ni el nombre de una persona; usa solo el banco o el producto (por ejemplo "Cuenta de nómina" o "Savings"). ' +
     '6) Ignora movimientos y anuncios. Si no es una pantalla de banco o no se ven saldos, devuelve {"accounts":[]}. Hoy es ' + FT.todayISO() + '.';
-  return fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: b64, mediaType: 'image/jpeg', prompt: prompt }) })
-    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 45000);
+  return fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: b64, mediaType: 'image/jpeg', prompt: prompt }), signal: ctl ? ctl.signal : undefined })
+    .then(function (r) { clearTimeout(tm); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }, function (e) { clearTimeout(tm); throw e; })
     .then(function (d) { var rows = FT._bcParse(d && d.result); if (!rows.length && d && d.raw) { try { rows = FT._bcParse(JSON.parse(String(d.raw).replace(/```json|```/g, '').trim())); } catch (e) {} } return rows; });
 };
 FT._bcLeft = function () {
@@ -7187,11 +7210,18 @@ FT.balanceCapture = function (onDone, opts) {
           if (files.length > left) { files = files.slice(0, left); FT.toast(es ? 'Hoy solo te quedan ' + left + ' captura(s); leo las primeras.' : 'Only ' + left + ' screenshot(s) left today; reading the first ones.'); }
           if (files.length > 5) { files = files.slice(0, 5); FT.toast(es ? 'Leo las primeras 5 imágenes.' : 'Reading the first 5 images.'); }
           st.phase = 'reading'; var my = ++st.seq, failed = 0;
-          body.innerHTML = '<div class="bc-load"><div class="bc-spin"></div>' + (files.length > 1 ? (es ? 'Leyendo tus ' + files.length + ' capturas…' : 'Reading your ' + files.length + ' screenshots…') : (es ? 'Leyendo tus saldos…' : 'Reading your balances…')) + '</div>';
+          body.innerHTML = '<div class="bc-load"><div class="bc-spin"></div><span class="bcp">' + (files.length > 1 ? (es ? 'Leyendo tus ' + files.length + ' capturas…' : 'Reading your ' + files.length + ' screenshots…') : (es ? 'Leyendo tus saldos…' : 'Reading your balances…')) + '</span></div>';
           setBtn(es ? 'Leyendo…' : 'Reading…', true);
-          Promise.all(files.map(function (f) {
-            return FT._bcRead(f).then(function (b64) { return FT._bcAsk(b64); }).then(function (rows) { FT._bcQuota(true); return rows; }).catch(function (err) { console.error('balanceCapture', err); failed++; return null; });
-          })).then(function (lists) {
+          var lists = [], chain = Promise.resolve();
+          files.forEach(function (f, i) {
+            chain = chain.then(function () {
+              if (my !== st.seq) return null;
+              var pg = body.querySelector('.bc-load .bcp'); if (pg && files.length > 1) pg.textContent = (es ? 'Leyendo ' : 'Reading ') + (i + 1) + (es ? ' de ' : ' of ') + files.length + '…';
+              return Promise.resolve().then(function () { return FT._bcRead(f); }).then(function (b64) { return FT._bcAsk(b64); })
+                .then(function (rows) { FT._bcQuota(true); lists.push(rows); }, function (err) { console.error('balanceCapture', err); failed++; });
+            });
+          });
+          chain.then(function () {
             if (my !== st.seq) return;
             var ok = lists.filter(function (l) { return l; });
             if (!ok.length) {
