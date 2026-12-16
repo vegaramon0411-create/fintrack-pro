@@ -1729,6 +1729,7 @@ FT.clearAllData = function () {
     }
     toRemove.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
   } catch (e) {}
+  FT.del('ft_hogar_backups');   // las copias del hogar tambien son datos tuyos y de tu pareja
   // CAUSA RAÍZ del "dato fantasma" (ej. abono viejo a una deuda compartida que
   // reaparece al visitar Hogar): el backend en GAS/Sheets sigue recordando la
   // conexión de hogar aunque aquí se borre todo — Hogar pregunta a GAS "¿sigo
@@ -6777,6 +6778,141 @@ FT.buildHogarContext = function () {
    17 · BOOT
    ───────────────────────────────────────────────────────────────────────── */
 FT.lang = (function () { try { return sessionStorage.getItem(K.lang) || localStorage.getItem(K.lang) || 'es'; } catch (e) { return 'es'; } })();
+
+/* ─────────────────────────────────────────────────────────────────────────
+   COPIAS DEL HOGAR (dic-2026, a petición de Ramón)
+   Al salir de un hogar (o cuando tu pareja sale) se puede guardar una copia
+   en ESTE teléfono para consultarla, descargarla o restaurarla. El aviso de
+   "tu pareja salió" depende de que el servidor (Apps Script) responda
+   closed:true en checkPartner; mientras no lo haga, esa parte no se dispara.
+   ───────────────────────────────────────────────────────────────────────── */
+var HB_KEY = 'ft_hogar_backups';
+FT.hogarBackups = function () { var a = FT.get(HB_KEY, []); return Array.isArray(a) ? a : []; };
+FT.hogarBackupMake = function (reason) {
+  try {
+    var h = FT.hogar(), d = FT.data(), pp = null;
+    try { pp = FT.partnerProfile(); } catch (e) {}
+    var mine = (d.transactions || []).filter(function (t) { return t && t.hogar === true; });
+    var theirs = [];
+    try { theirs = ((pp && pp.data && pp.data.transactions) || []).filter(function (t) { return t && t.hogar === true && !FT.isPending(t); }); } catch (e) {}
+    var snap = {
+      id: 'hb_' + Date.now(), createdAt: new Date().toISOString(), reason: reason || 'left',
+      partnerName: h.partnerName || '', partnerEmail: h.partnerEmail || '', mode: h.mode || '',
+      accounts: FT.checking().filter(function (a) { return a && a.hogar; }),
+      fondos: FT.get(K.hogarFondos, null), inv: FT.get(K.hogarInv, []),
+      txs: mine, partnerTxs: theirs
+    };
+    var all = FT.hogarBackups(); all.unshift(snap); all = all.slice(0, 5);
+    localStorage.setItem(HB_KEY, JSON.stringify(all));
+    return snap;
+  } catch (e) { return null; }
+};
+FT.hogarBackupDelete = function (id) { FT.set(HB_KEY, FT.hogarBackups().filter(function (b) { return b.id !== id; })); };
+/** Deja este lado como "sin hogar" (borra la caché de la pareja). No avisa al servidor. */
+FT.hogarLocalLeave = function () {
+  var hogar = FT.hogar();
+  if (hogar.partnerEmail) FT.del('profile_' + hogar.partnerEmail.replace(/[^a-z0-9]/gi, '_'));
+  FT.del(K.profileB);
+  FT.saveHogar({ connected: false, pendingInvite: false, manuallyLeft: true });
+};
+FT.hogarBackupDownload = function (id) {
+  var b = FT.hogarBackups().find(function (x) { return x.id === id; });
+  if (!b) return;
+  try {
+    var blob = new Blob([JSON.stringify(b, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'hogar-' + String(b.createdAt).slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 4000);
+  } catch (e) { FT.toast(FT.lang === 'es' ? 'No se pudo descargar' : 'Could not download'); }
+};
+function _hbSummary(b) {
+  var es = FT.lang === 'es', SP = { gasto: 1, suscripcion: 1, hipoteca: 1, servicio: 1 };
+  var sum = function (arr) { return (arr || []).reduce(function (s, t) { return s + (SP[t.type] ? (parseFloat(t.amount) || 0) : 0); }, 0); };
+  var accts = (b.accounts || []).map(function (a) { return '<div style="display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0"><span>🏠 ' + _escH(a.name || '') + '</span><b>' + FT.money(parseFloat(a.amount) || 0, { cents: true }) + '</b></div>'; }).join('');
+  return '<div class="ft-card" style="margin:0 0 10px;font-size:12.5px;line-height:1.7">' +
+    '<div style="color:var(--text3);font-size:11px">' + FT.date(String(b.createdAt).slice(0, 10)) + (b.partnerName ? ' · ' + _escH(b.partnerName) : '') + '</div>' +
+    '<div>' + (es ? 'Movimientos del hogar: ' : 'Household entries: ') + '<b>' + ((b.txs || []).length + (b.partnerTxs || []).length) + '</b></div>' +
+    '<div>' + (es ? 'Gastado en total (los dos): ' : 'Total spent (both): ') + '<b>' + FT.money(sum(b.txs) + sum(b.partnerTxs), { cents: true }) + '</b></div>' +
+    (accts ? '<div style="margin-top:6px;font-weight:800;font-size:11px;color:var(--text3);text-transform:uppercase">' + (es ? 'Cuentas conjuntas' : 'Joint accounts') + '</div>' + accts : '') + '</div>';
+}
+/** Pone de vuelta en ESTE teléfono lo compartido de la copia (cuentas, movimientos, fondos). No reconecta con nadie: para volver a compartir hay que invitar de nuevo. */
+FT.hogarBackupRestore = function (id) {
+  var b = FT.hogarBackups().find(function (x) { return x.id === id; });
+  if (!b) return false;
+  var d = FT.data(), haveTx = {};
+  d.transactions.forEach(function (t) { haveTx[String(t.id)] = 1; });
+  (b.txs || []).forEach(function (t) { if (!haveTx[String(t.id)]) d.transactions.push(t); });
+  FT.set(K.data, d);
+  var acc = FT.checking(), haveAcc = {};
+  acc.forEach(function (a) { haveAcc[String(a.id)] = 1; });
+  (b.accounts || []).forEach(function (a) { if (!haveAcc[String(a.id)]) acc.push(a); });
+  FT.set(K.checking, acc);
+  if (b.fondos != null) { var cur = FT.get(K.hogarFondos, null); if (cur == null) FT.set(K.hogarFondos, b.fondos); }
+  if (Array.isArray(b.inv) && b.inv.length) FT.set(K.hogarInv, _mergeById(FT.get(K.hogarInv, []), b.inv));
+  FT._changed();
+  return true;
+};
+FT.openHogarBackups = function () {
+  var es = FT.lang === 'es', list = FT.hogarBackups();
+  var html = list.length ? list.map(function (b) {
+    return '<div data-hb="' + b.id + '">' + _hbSummary(b) +
+      '<div style="display:flex;gap:6px;margin:-2px 0 14px;flex-wrap:wrap">' +
+      '<button class="ft-btn ft-btn-primary tap" data-hb-act="restore" style="flex:1;margin:0;min-width:110px">' + (es ? 'Restaurar' : 'Restore') + '</button>' +
+      '<button class="ft-btn ft-btn-ghost tap" data-hb-act="dl" style="flex:1;margin:0;min-width:110px">' + (es ? 'Descargar' : 'Download') + '</button>' +
+      '<button class="ft-btn ft-btn-ghost tap" data-hb-act="del" style="flex:0 0 auto;margin:0;color:var(--red)">🗑</button></div></div>';
+  }).join('') + '<p style="font-size:11px;color:var(--text3)">' + (es ? 'Restaurar vuelve a poner en este teléfono las cuentas, movimientos y fondos del hogar. Para volver a compartir con tu pareja, invítala de nuevo desde Hogar.' : 'Restore puts the household accounts, entries and funds back on this phone. To share with your partner again, invite them from Household.') + '</p>'
+    : '<p style="font-size:13px;color:var(--text3);text-align:center;padding:18px 6px">' + (es ? 'No hay copias guardadas.' : 'No saved copies.') + '</p>';
+  var ov = FT.sheet({ title: es ? 'Copias del hogar' : 'Household copies', html: html });
+  ov.querySelectorAll('[data-hb-act]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var id = btn.closest('[data-hb]').getAttribute('data-hb'), act = btn.getAttribute('data-hb-act');
+      if (act === 'dl') { FT.hogarBackupDownload(id); return; }
+      if (act === 'del') {
+        FT.confirm(es ? '¿Borrar esta copia? No se puede deshacer.' : 'Delete this copy? This cannot be undone.', { okLabel: es ? 'Borrar' : 'Delete' }).then(function (ok) { if (ok) { FT.hogarBackupDelete(id); FT.toast(es ? 'Copia borrada' : 'Copy deleted'); } });
+        FT.closeTop(); return;
+      }
+      FT.confirm(es ? 'Se vuelven a poner aquí lo compartido de esta copia (lo que ya tengas no se duplica). ¿Continuar?' : 'The shared items from this copy come back here (nothing is duplicated). Continue?', { okLabel: es ? 'Restaurar' : 'Restore' }).then(function (ok) {
+        if (!ok) return;
+        FT.hogarBackupRestore(id);
+        FT.toast(es ? '✓ Hogar restaurado en este teléfono. Invita de nuevo a tu pareja para compartir.' : '✓ Household restored on this phone. Invite your partner again to share.');
+        document.dispatchEvent(new CustomEvent('ft:datachanged'));
+      });
+      FT.closeTop();
+    });
+  });
+};
+/** Tu pareja salió: aviso al abrir cualquier pantalla (una vez por sesión y como máximo cada 2 min). Requiere que el servidor responda closed:true. */
+FT.hogarClosedCheck = function () {
+  try {
+    var h = FT.hogar(), u = FT.user();
+    if (!h.connected || h.manuallyLeft || !h.partnerEmail || !u || !u.email || FT._hcBusy) return;
+    var last = parseInt(sessionStorage.getItem('ft_hc_ts') || '0', 10);
+    if (Date.now() - last < 120000) return;
+    sessionStorage.setItem('ft_hc_ts', String(Date.now()));
+    FT._hcBusy = true;
+    FT.checkPartner(u.email).then(function (data) {
+      FT._hcBusy = false;
+      if (!data || !(data.closed === true || data.status === 'closed')) return;
+      var es = FT.lang === 'es', who = h.partnerName || (es ? 'Tu pareja' : 'Your partner');
+      var done = function (save) {
+        if (save) { var s = FT.hogarBackupMake('partner-left'); FT.toast(s ? (es ? '💾 Copia guardada en este teléfono' : '💾 Copy saved on this phone') : (es ? 'No se pudo guardar la copia' : 'Could not save the copy')); }
+        FT.hogarLocalLeave();
+        FT.gas('ackClosed', { email: u.email }).catch(function () {});
+        document.dispatchEvent(new CustomEvent('ft:datachanged'));
+      };
+      FT.sheet({
+        title: es ? '🏠 El hogar se cerró' : '🏠 The household was closed',
+        html: '<p style="font-size:13.5px;color:var(--text2);line-height:1.55;margin:2px 0 4px">' + _escH(who) + (es ? ' salió del hogar, así que ya no hay hogar compartido. Puedes guardar una copia de lo compartido en este teléfono antes de continuar. Lo mejor es platicarlo con tu pareja: pueden restaurar la copia e invitarse de nuevo, o empezar un hogar nuevo.' : ' left the household, so there is no shared household anymore. You can save a copy of what was shared on this phone first. It is best to talk it over: you can restore the copy and invite each other again, or start a new household.') + '</p>',
+        actions: [
+          { label: es ? '💾 Guardar copia' : '💾 Save a copy', primary: true, onClick: function () { done(true); } },
+          { label: es ? 'Continuar sin copia' : 'Continue without a copy', onClick: function () { done(false); } }
+        ]
+      });
+    }).catch(function () { FT._hcBusy = false; });
+  } catch (e) { FT._hcBusy = false; }
+};
+document.addEventListener('ft:ready', function () { try { FT.hogarClosedCheck(); } catch (e) {} });
 
 FT.boot = function () {
   var isPublic = document.documentElement.hasAttribute('data-ft-public');
