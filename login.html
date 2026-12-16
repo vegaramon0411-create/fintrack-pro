@@ -72,6 +72,7 @@
   .bl-add .chips button.d{color:#D64545;}
   .bl-tot{background:linear-gradient(135deg,var(--g-dark),var(--g-main));color:#fff;border-radius:16px;padding:12px 14px;margin:6px 0 10px;box-shadow:0 14px 24px -14px rgba(15,81,50,.7);}
   .bl-tot div{display:flex;justify-content:space-between;font-size:13px;font-weight:700;padding:2px 0;} .bl-tot b{font-size:16px;font-weight:900;}
+  .bl-j{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;background:var(--g-light,#E6F4EC);color:var(--g-dark,#0F5132);font-size:10px;font-weight:800;letter-spacing:0;text-transform:none;}
   .bl-warn{background:#FFF7E0;border:1px solid #F1E2A8;border-radius:12px;padding:9px 11px;font-size:12px;color:#6B5710;line-height:1.4;margin-bottom:12px;}
   .bc-cta{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid rgba(26,122,74,.25);background:linear-gradient(160deg,#EAF5EF,#fff);border-radius:16px;padding:12px 14px;margin:0 0 12px;cursor:pointer;font-family:inherit;box-shadow:0 12px 22px -14px rgba(15,81,50,.55),0 1px 0 rgba(255,255,255,.9) inset;}
   .bc-cta:active{transform:translateY(1px);}
@@ -468,12 +469,12 @@ function drawRows(focusLast) {
   var es = W.lang === 'es';
   box.innerHTML = W.rows.map(function (r) {
     var K = RK[r.k];
-    return '<div class="bl-row' + (K.debt ? ' debt' : '') + '"><div class="rh"><div class="ic">' + K.ic + '</div><div class="kind">' + (es ? K.es : K.en) + '</div>' +
+    return '<div class="bl-row' + (K.debt ? ' debt' : '') + '"><div class="rh"><div class="ic">' + K.ic + '</div><div class="kind">' + (es ? K.es : K.en) + (r.j ? ' <span class="bl-j">👥 ' + (es ? 'Conjunta' : 'Joint') + '</span>' : '') + '</div>' +
       '<button type="button" class="rm" aria-label="' + (es ? 'Quitar' : 'Remove') + '" onclick="rmRow(' + r.id + ')">✕</button></div>' +
       '<div class="f"><input type="text" data-rid="' + r.id + '" data-f="n" placeholder="' + escA(es ? K.phEs : K.phEn) + '" value="' + escA(r.n) + '">' +
       '<input type="text" class="amt" inputmode="decimal" data-rid="' + r.id + '" data-f="a" placeholder="$0" value="' + escA(r.a) + '"></div>' +
       (K.tgt ? '<div class="tgt"><label>' + (es ? '¿Cuánto quieres juntar? (opcional)' : 'How much do you want to save? (optional)') + '</label><input type="text" inputmode="decimal" data-rid="' + r.id + '" data-f="t" placeholder="$0" value="' + escA(r.t) + '"></div>' : '') + '</div>';
-  }).join('');
+  }).join('') + (W.rows.some(function (r) { return r.j; }) ? '<div class="bl-warn">👥 ' + (es ? 'Las cuentas conjuntas se guardan como tuyas por ahora. Cuando crees tu hogar, las pasas ahí.' : 'Joint accounts are saved as yours for now. When you create your household, you move them there.') + '</div>' : '');
   box.oninput = function (e) {
     var el = e.target, id = +el.getAttribute('data-rid'), fld = el.getAttribute('data-f'); if (!id || !fld) return;
     W.rows.forEach(function (r) { if (r.id === id) r[fld] = el.value; });
@@ -494,20 +495,22 @@ function rowTotals() {
 function captureBalancesLogin() {
   var cop = (document.getElementById('wCurrency') || {}).value === 'COP';
   FT.balanceCapture(function (rows) {
-    var map = { cuenta: 'cuenta', ahorro: 'ahorro', tarjeta: 'deuda', inversion: 'inv', efectivo: 'efectivo' };
+    var map = { cuenta: 'cuenta', ahorro: 'ahorro', libre: 'libre', emerg: 'emerg', tarjeta: 'deuda', inversion: 'inv', efectivo: 'efectivo' };
     // Las filas de arranque que no se tocaron se reemplazan por lo que se leyo
     W.rows = W.rows.filter(function (r) { return String(r.n || '').trim() || String(r.a || '').trim(); });
-    var added = 0;
+    var added = 0, before = W.rows.slice();
     rows.forEach(function (x) {
       var kind = map[x.t] || 'cuenta';
+      // una cuenta conjunta no se mezcla con tu ahorro libre ni tu emergencia: queda con su propio nombre
+      if (x.j && (kind === 'libre' || kind === 'emerg')) kind = 'ahorro';
       // con COP enteros (el punto es de millar); con otras monedas se conservan los centavos
       var amt = cop ? String(Math.round(x.a)) : (x.a % 1 ? x.a.toFixed(2) : String(Math.round(x.a)));
       var nm = String(x.n || '').trim().toLowerCase();
       // misma cuenta (mismo nombre y monto) ya en la lista: no se duplica
-      var dup = nm && W.rows.some(function (r) { return String(r.n || '').trim().toLowerCase() === nm && String(r.a) === amt; });
+      var dup = nm && before.some(function (r) { return String(r.n || '').trim().toLowerCase() === nm && String(r.a) === amt && String(r.p || '') === String(x.p || ''); });
       if (dup) return;
       var row = mkRow(kind);
-      row.n = x.n; row.a = amt;
+      row.n = x.n; row.a = amt; if (x.j) row.j = true; if (x.p) row.p = x.p;
       W.rows.push(row); added++;
     });
     W.balSkipped = false;

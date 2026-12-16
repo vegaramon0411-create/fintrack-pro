@@ -6929,7 +6929,9 @@ document.addEventListener('ft:ready', function () { try { FT.hogarClosedCheck();
 var BC_DAILY_MAX = 5; // tope por dia en este telefono (el control real de gasto de la IA sigue pendiente)
 var BC_TYPES = {
   cuenta:    { ic: '🏦', es: 'Cuenta de banco', en: 'Bank account' },
-  ahorro:    { ic: '💰', es: 'Ahorro', en: 'Savings' },
+  ahorro:    { ic: '💰', es: 'Ahorro con nombre', en: 'Named savings' },
+  libre:     { ic: '💰', es: 'Ahorro libre', en: 'Free savings' },
+  emerg:     { ic: '🛡️', es: 'Fondo de emergencia', en: 'Emergency fund' },
   tarjeta:   { ic: '💳', es: 'Tarjeta o deuda', en: 'Card or debt' },
   inversion: { ic: '📈', es: 'Inversión', en: 'Investment' },
   efectivo:  { ic: '💵', es: 'Efectivo', en: 'Cash' }
@@ -6973,6 +6975,10 @@ FT._bcCss = function () {
     '.bc-load{text-align:center;padding:26px 8px;font-weight:700;color:var(--g-dark,#0F5132)}' +
     '.bc-spin{width:34px;height:34px;border-radius:50%;border:4px solid var(--g-light,#E6F4EC);border-top-color:var(--g-main,#1A7A4A);margin:0 auto 12px;animation:bcSpin .9s linear infinite}' +
     '@keyframes bcSpin{to{transform:rotate(360deg)}}' +
+    '.bc-sub{font-size:11.5px;font-weight:700;color:var(--text3,#8a968f);margin:0 2px 7px}' +
+    '.bc-row .bc-j{display:flex;align-items:center;gap:7px;margin-top:8px;font-size:12px;font-weight:700;color:var(--g-dark,#0F5132)}' +
+    '.bc-row .bc-j input{flex:none;width:18px;height:18px;padding:0;border:0;margin:0;accent-color:var(--g-main,#1A7A4A)}' +
+    '.bc-warn{background:#FDECEC;border:1px solid #F2C4C4;color:#8A2A2A}' +
     '@media (prefers-reduced-motion:reduce){.bc-side,.bc-flash,.bc-thumb,.bc-caps div,.bc-spin{animation:none}.bc-caps{min-height:0}.bc-caps div{position:static;opacity:1;margin-bottom:6px}.bc-thumb{opacity:1}}';
   document.head.appendChild(st);
 };
@@ -6995,55 +7001,100 @@ FT._bcNum = function (v, cop) {
   var n = parseFloat(t);
   return isFinite(n) ? (neg ? -n : n) : NaN;
 };
+FT._bcClean = function (s) { return String(s == null ? '' : s).replace(/[*•·.xX]{2,}[\s-]*\d{2,6}/g, '').replace(/\d(?:[\s-]?\d){3,}/g, '').replace(/[*•·]{2,}/g, '').replace(/\s+/g, ' ').trim().slice(0, 40); };
+FT._bcKey = function (s) { return String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); };
+var _bcSeq = 0;
+/** Convierte lo que devolvio la IA en filas {t, n, a, j, p, g, bad}.
+ *  Una cuenta con vaults se vuelve una fila por vault + su disponible (nunca se cuenta el total de la cuenta:
+ *  asi no hay doble conteo). j = conjunta, p = cuenta que contiene el vault, g = clave de la cuenta,
+ *  bad = los vaults + disponible no suman el saldo de la cuenta. */
 FT._bcParse = function (result) {
   var list = result && (result.accounts || (Array.isArray(result) ? result : null));
   if (!Array.isArray(list)) return [];
   var out = [];
+  function amt(v) { var b = FT._bcNum(v, false); if (!isFinite(b)) return NaN; b = Math.abs(Math.round(b * 100) / 100); return b > 1e9 ? NaN : b; }
   list.forEach(function (x) {
     if (!x || typeof x !== 'object') return;
-    var bal = FT._bcNum(x.balance, false);
-    if (!isFinite(bal)) return;
-    bal = Math.abs(Math.round(bal * 100) / 100);
-    if (bal > 1e9) return;
+    var bal = amt(x.balance);
     var t = String(x.type || '').toLowerCase();
     if (t === 'prestamo' || t === 'préstamo' || t === 'deuda' || t === 'credito' || t === 'crédito') t = 'tarjeta';
     if (!BC_TYPES[t]) t = 'cuenta';
-    var n = String(x.name == null ? '' : x.name).replace(/[*•·.xX]{2,}[\s-]*\d{2,6}/g, '').replace(/\d(?:[\s-]?\d){3,}/g, '').replace(/[*•·]{2,}/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
-    out.push({ t: t, n: n, a: bal });
+    var nm = FT._bcClean(x.name);
+    var joint = x.joint === true || /\b(joint|conjunt[ao]s?|compartid[ao]s?|shared)\b/i.test(String(x.name || ''));
+    var g = (FT._bcKey(nm) || ('x' + (++_bcSeq))) + (t === 'tarjeta' ? '|t' : '');
+    var vs = [];
+    if (Array.isArray(x.vaults) && (t === 'ahorro' || t === 'cuenta')) x.vaults.forEach(function (v) {
+      if (!v || typeof v !== 'object') return;
+      var va = amt(v.balance); if (!isFinite(va)) return;
+      vs.push({ n: FT._bcClean(v.name) || nm, a: va });
+    });
+    if (vs.length) {
+      var sum = vs.reduce(function (s, v) { return s + v.a; }, 0), av = x.available == null ? NaN : amt(x.available);
+      if (!isFinite(av) && isFinite(bal) && bal - sum > 0.005) av = Math.round((bal - sum) * 100) / 100;
+      var tot = sum + (isFinite(av) ? av : 0), bad = isFinite(bal) && Math.abs(tot - bal) > Math.max(1, bal * 0.01);
+      vs.forEach(function (v) { out.push({ t: (!joint && /emerg/i.test(v.n)) ? 'emerg' : 'ahorro', n: v.n, a: v.a, j: joint, p: nm, g: g, bad: bad, tot: bal }); });
+      if (isFinite(av) && av > 0) out.push({ t: joint ? 'ahorro' : 'libre', n: nm, a: av, j: joint, p: nm, g: g, bad: bad, tot: bal });
+    } else if (isFinite(bal)) {
+      if (t === 'ahorro' && !joint && /emerg/i.test(nm)) t = 'emerg';
+      out.push({ t: t, n: nm, a: bal, j: joint, g: g });
+    }
   });
-  return out.slice(0, 12);
+  return out.slice(0, 60);
 };
-/** Lee y reduce la imagen (max 1400 px) -> base64 JPEG sin prefijo. Se puede reemplazar en pruebas. */
-FT._bcRead = function (file) {
-  return new Promise(function (resolve, reject) {
-    var rd = new FileReader();
-    rd.onerror = function () { reject(new Error('read')); };
-    rd.onload = function (e) {
-      var img = new Image();
-      img.onerror = function () { reject(new Error('img')); };
-      img.onload = function () {
-        var w = img.width, h = img.height, max = 1400;
-        if (w > max) { h = Math.round(h * max / w); w = max; }
-        var c = document.createElement('canvas'); c.width = w; c.height = h;
-        c.getContext('2d').drawImage(img, 0, 0, w, h);
-        resolve(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
-      };
-      img.src = e.target.result;
-    };
-    rd.readAsDataURL(file);
+/** Une las lecturas de varias fotos. Si una cuenta sale en dos fotos se queda la mas detallada
+ *  (la que trae sus vaults), nunca las dos. */
+FT._bcMerge = function (lists) {
+  var groups = [], idx = {};
+  function det(gr) { return gr.some(function (r) { return !!r.p; }); }
+  function same(a, b) { return a.length === b.length && a.every(function (r, i) { return r.n === b[i].n && r.a === b[i].a; }); }
+  (lists || []).forEach(function (rows) {
+    var local = {}, order = [];
+    (rows || []).forEach(function (r) {
+      var k = r.g || ('~' + FT._bcKey(r.n) + '|' + r.a + '|' + r.t);
+      if (!local[k]) { local[k] = []; order.push(k); }
+      local[k].push(r);
+    });
+    order.forEach(function (k) {
+      var gr = local[k], i = idx[k];
+      if (i == null) { idx[k] = groups.length; groups.push(gr); return; }
+      var cur = groups[i];
+      if (det(gr) && det(cur)) {
+        // dos fotos con los vaults de la misma cuenta (puede ser una captura parcial): se unen sin repetir
+        var u = cur.slice();
+        gr.forEach(function (r) { if (!u.some(function (x) { return x.n === r.n && x.a === r.a; })) u.push(r); });
+        var tot = u.reduce(function (s, r) { return r.tot > 0 ? r.tot : s; }, 0), sum = u.reduce(function (s, r) { return s + r.a; }, 0);
+        var bad = tot > 0 && Math.abs(sum - tot) > Math.max(1, tot * 0.01);
+        groups[i] = u.map(function (r) { var c = {}; for (var f in r) c[f] = r[f]; c.bad = bad; return c; });
+      } else if (det(gr)) groups[i] = gr;                      // la foto con vaults gana al total suelto
+      else if (det(cur)) { /* ya tengo la detallada */ }
+      else if (same(gr, cur)) { /* misma cuenta repetida */ }
+      else {                                                   // mismo nombre y distinto saldo: se dejan las dos y se avisa
+        var both = cur.concat(gr).map(function (r) { var c = {}; for (var f in r) c[f] = r[f]; c.dn = true; return c; });
+        groups[i] = both;
+      }
+    });
   });
+  return groups.reduce(function (a, g) { return a.concat(g); }, []).slice(0, 80);
 };
 /** Manda una imagen a /api/scan y devuelve las cuentas leidas. Se puede reemplazar en pruebas. */
 FT._bcAsk = function (b64) {
   var prompt = 'Lee esta captura de pantalla de una app de banco. Devuelve SOLO un objeto JSON crudo (sin markdown ni explicación): ' +
-    '{"accounts":[{"name":"nombre corto de la cuenta o producto","balance":0.00,"type":"cuenta|ahorro|tarjeta|prestamo|inversion|efectivo"}]}. ' +
-    'Reglas: incluye solo cuentas, tarjetas, préstamos o inversiones con su saldo visible. balance siempre positivo, con punto decimal, sin símbolo de moneda ni separador de miles. ' +
-    'En tarjetas de crédito y préstamos, balance es lo que SE DEBE (no el crédito disponible). ' +
-    'En name NUNCA pongas números de cuenta o tarjeta ni el nombre de una persona; usa solo el banco o el producto (por ejemplo "Cuenta de nómina" o "Tarjeta Oro"). ' +
-    'Ignora movimientos, anuncios y promociones. Si no es una pantalla de banco o no se ven saldos, devuelve {"accounts":[]}. Hoy es ' + FT.todayISO() + '.';
+    '{"accounts":[{"name":"nombre corto de la cuenta o producto","balance":0.00,"type":"cuenta|ahorro|tarjeta|prestamo|inversion|efectivo","joint":false,"vaults":[{"name":"nombre del vault","balance":0.00}],"available":null}]}. ' +
+    'Reglas: ' +
+    '1) Una entrada por cuenta o producto real (cuenta de cheques, de ahorro, tarjeta, préstamo, inversión). NO incluyas totales ni subtotales: "Total available balance", encabezados de grupo como "Individual accounts" o "Joint accounts" con su suma, intereses acumulados, ni promociones. ' +
+    '2) balance es el saldo total visible de esa cuenta: positivo, con punto decimal, sin símbolo de moneda ni separador de miles. En tarjetas de crédito y préstamos, balance es lo que SE DEBE (no el crédito disponible). ' +
+    '3) Si una cuenta de ahorro muestra bolsillos internos (vaults, sobres, apartados, pockets, buckets), ponlos en "vaults" cada uno con su saldo, y en "available" el saldo disponible o sin asignar que muestra la pantalla (por ejemplo "Available savings"); si no lo muestra, null. Los vaults y el disponible suman el balance de la cuenta: no repitas el balance total como si fuera un vault. Si no hay bolsillos, "vaults":[] y "available":null. ' +
+    '4) joint es true si la cuenta es conjunta o compartida ("Joint", "Conjunta", "Shared"), false si es individual. ' +
+    '5) En name NUNCA pongas números de cuenta o tarjeta ni el nombre de una persona; usa solo el banco o el producto (por ejemplo "Cuenta de nómina" o "Savings"). ' +
+    '6) Ignora movimientos y anuncios. Si no es una pantalla de banco o no se ven saldos, devuelve {"accounts":[]}. Hoy es ' + FT.todayISO() + '.';
   return fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: b64, mediaType: 'image/jpeg', prompt: prompt }) })
     .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function (d) { var rows = FT._bcParse(d && d.result); if (!rows.length && d && d.raw) { try { rows = FT._bcParse(JSON.parse(String(d.raw).replace(/```json|```/g, '').trim())); } catch (e) {} } return rows; });
+};
+FT._bcLeft = function () {
+  var today = FT.todayISO(), q = FT.get('ft_bc_quota', null);
+  if (!q || q.d !== today) return BC_DAILY_MAX;
+  return Math.max(0, BC_DAILY_MAX - (q.n || 0));
 };
 FT._bcQuota = function (consume) {
   var today = FT.todayISO(), q = FT.get('ft_bc_quota', null);
@@ -7062,24 +7113,32 @@ FT.balanceCapture = function (onDone, opts) {
       '<div class="bc-caps">' +
       '<div class="c1"><b>1 · ' + (es ? 'Abre tu banco' : 'Open your bank') + '</b>' + (es ? 'Ve a la pantalla donde salen todas tus cuentas con su saldo.' : 'Go to the screen that lists all your accounts with their balance.') + '</div>' +
       '<div class="c2"><b>2 · ' + (es ? 'Toma la captura' : 'Take the screenshot') + '</b>' + (es ? 'iPhone: botón lateral + subir volumen. Android: encendido + bajar volumen.' : 'iPhone: side button + volume up. Android: power + volume down.') + '</div>' +
-      '<div class="c3"><b>3 · ' + (es ? 'Súbela aquí' : 'Upload it here') + '</b>' + (es ? 'Toca "Elegir captura" y escoge esa imagen. Revisas todo antes de guardar.' : 'Tap "Choose screenshot" and pick that image. You review everything before saving.') + '</div>' +
+      '<div class="c3"><b>3 · ' + (es ? 'Súbela aquí' : 'Upload it here') + '</b>' + (es ? 'Toca "Elegir captura" y escoge la imagen (o varias, hasta 5, si tus cuentas salen en pantallas distintas). Revisas todo antes de guardar.' : 'Tap "Choose screenshot" and pick the image (or several, up to 5, if your accounts are on different screens). You review everything before saving.') + '</div>' +
       '</div></div>' +
       '<div class="bc-card bc-priv">🔒 <b>' + (es ? 'Tu privacidad' : 'Your privacy') + '</b><br>' +
       (es ? 'La imagen se usa <b>solo para leer los nombres y saldos</b> de tus cuentas. Se envía a un proveedor de IA (Anthropic) únicamente para leerla. FinTrack no la guarda: se lee y se descarta. Nada se agrega sin que tú lo confirmes.' : 'The image is used <b>only to read your account names and balances</b>. It is sent to an AI provider (Anthropic) only to be read. FinTrack does not keep it: it is read and discarded. Nothing is added until you confirm it.') + '</div>' +
       '<div class="bc-card bc-tip">💡 <b>' + (es ? 'Antes de subirla' : 'Before uploading') + '</b><br>' +
       (es ? 'Tapa o recorta tu <b>nombre</b> y los <b>números de cuenta o tarjeta</b>. Solo necesitamos el nombre de la cuenta y el saldo.' : 'Cover or crop your <b>name</b> and your <b>account or card numbers</b>. We only need the account name and the balance.') +
       '<div class="bc-ex"><span>' + (es ? 'Cuenta de nómina' : 'Payroll account') + '</span><span class="bl">····4821</span><b>$6,500</b></div></div>' +
-      '<input type="file" id="bcFile" accept="image/*" hidden>';
+      '<input type="file" id="bcFile" accept="image/*" multiple hidden>';
   }
   function reviewHtml() {
     if (!st.rows.length && st.had) return '<div class="bc-card bc-tip">' + (es ? 'Quitaste todas las filas. Prueba con otra captura, o cierra y escribe tus saldos a mano.' : 'You removed every row. Try another screenshot, or close and type your balances by hand.') + '</div>';
     if (!st.rows.length) return '<div class="bc-card bc-tip">' + (es ? 'No pude leer saldos en esa imagen. Prueba con otra captura donde se vean tus cuentas con su saldo.' : 'I could not read balances in that image. Try another screenshot that shows your accounts and their balance.') + '</div>';
+    var bads = {}; st.rows.forEach(function (r) { if (r.bad && r.p) bads[r.p] = 1; });
+    var badNames = Object.keys(bads), anyJ = st.rows.some(function (r) { return r.j; });
+    var dnames = {}; st.rows.forEach(function (r) { if (r.dn) dnames[r.n] = 1; }); dnames = Object.keys(dnames);
     return '<div class="bc-card bc-priv">' + (es ? '✅ Esto es lo que entendí. <b>Revisa que los nombres y los números estén bien</b> y corrige lo que haga falta. Si una cuenta está en rojo (sobregiro) o es una tarjeta, cámbiala a «Tarjeta o deuda».' : '✅ Here is what I understood. <b>Check the names and numbers</b> and fix anything that is off. If an account is overdrawn or is a card, change it to "Card or debt".') + '</div>' +
+      (badNames.length ? '<div class="bc-card bc-warn">⚠️ ' + (es ? 'Los vaults de <b>' + _escH(badNames.join(', ')) + '</b> no suman el saldo de la cuenta. Puede faltar alguno que no se vio en la captura: súbela completa o corrige los montos.' : 'The vaults of <b>' + _escH(badNames.join(', ')) + '</b> do not add up to the account balance. One may be missing from the screenshot: upload the full screen or fix the amounts.') + '</div>' : '') +
+      (dnames.length ? '<div class="bc-card bc-warn">⚠️ ' + (es ? '<b>' + _escH(dnames.join(', ')) + '</b> salió en dos fotos con saldos distintos. Quita la fila que ya no sea cierta.' : '<b>' + _escH(dnames.join(', ')) + '</b> appears in two photos with different balances. Remove the row that is out of date.') + '</div>' : '') +
+      (anyJ ? '<div class="bc-card bc-tip">👥 ' + (es ? 'Marqué como <b>conjuntas</b> las cuentas compartidas. Por ahora se guardan en tu lista; cuando tengas tu hogar las pasas ahí. Quita la marca si no es conjunta.' : 'I marked shared accounts as <b>joint</b>. For now they are saved in your list; once you have your household you move them there. Untick it if it is not joint.') + '</div>' : '') +
       st.rows.map(function (r) {
         return '<div class="bc-row" data-i="' + r.id + '"><div class="t"><select data-k="t">' +
           Object.keys(BC_TYPES).map(function (k) { return '<option value="' + k + '"' + (r.t === k ? ' selected' : '') + '>' + BC_TYPES[k].ic + ' ' + (es ? BC_TYPES[k].es : BC_TYPES[k].en) + '</option>'; }).join('') +
           '</select><button type="button" class="x" data-rm="' + r.id + '" aria-label="' + (es ? 'Quitar' : 'Remove') + '">✕</button></div>' +
-          '<div class="f"><input class="n" data-k="n" type="text" value="' + _escH(r.n) + '" placeholder="' + (es ? 'Nombre' : 'Name') + '"><input class="a" data-k="a" type="text" inputmode="decimal" value="' + _escH(String(r.a)) + '"></div></div>';
+          (r.p ? '<div class="bc-sub">' + (es ? 'Dentro de «' : 'Inside "') + _escH(r.p) + (es ? '»' : '"') + '</div>' : '') +
+          '<div class="f"><input class="n" data-k="n" type="text" value="' + _escH(r.n) + '" placeholder="' + (es ? 'Nombre' : 'Name') + '"><input class="a" data-k="a" type="text" inputmode="decimal" value="' + _escH(String(r.a)) + '"></div>' +
+          '<label class="bc-j"><input type="checkbox" data-k="j"' + (r.j ? ' checked' : '') + '> 👥 ' + (es ? 'Cuenta conjunta' : 'Joint account') + '</label></div>';
       }).join('');
   }
   var ov = FT.modal({
@@ -7093,7 +7152,7 @@ FT.balanceCapture = function (onDone, opts) {
         return true;
       }
       if (st.phase === 'review') {
-        var rows = st.rows.filter(function (r) { return r.a > 0 || String(r.n).trim(); }).map(function (r) { return { t: r.t, n: String(r.n || '').trim(), a: r.a }; });
+        var rows = st.rows.filter(function (r) { return r.a > 0 || String(r.n).trim(); }).map(function (r) { return { t: r.t, n: String(r.n || '').trim(), a: r.a, j: !!r.j, p: r.p || '', g: r.g || '' }; });
         if (!rows.length) { FT.toast(es ? 'Agrega al menos una cuenta con su saldo' : 'Add at least one account with its balance'); return true; }
         try { onDone && onDone(rows); } catch (e) { console.error('balanceCapture onDone', e); }
         return false;
@@ -7111,9 +7170,9 @@ FT.balanceCapture = function (onDone, opts) {
         body.oninput = function (e) {
           var el = e.target, row = el.closest && el.closest('.bc-row'); if (!row) return;
           var id = +row.getAttribute('data-i'), k = el.getAttribute('data-k');
-          st.rows.forEach(function (r) { if (r.id === id) { if (k === 'a') { var v = FT._bcNum(el.value, cop); r.a = isFinite(v) && v >= 0 ? v : 0; } else r[k] = el.value; } });
+          st.rows.forEach(function (r) { if (r.id === id) { if (k === 'a') { var v = FT._bcNum(el.value, cop); r.a = isFinite(v) && v >= 0 ? v : 0; } else if (k === 'j') r.j = !!el.checked; else r[k] = el.value; } });
         };
-        body.onchange = function (e) { if (e.target.getAttribute && e.target.getAttribute('data-k') === 't') body.oninput(e); };
+        body.onchange = function (e) { if (e.target.getAttribute && /^(t|j)$/.test(e.target.getAttribute('data-k'))) body.oninput(e); };
         body.onclick = function (e) {
           var b = e.target.closest && e.target.closest('[data-rm]'); if (!b) return;
           var id = +b.getAttribute('data-rm'); st.rows = st.rows.filter(function (r) { return r.id !== id; }); showReview();
@@ -7122,21 +7181,27 @@ FT.balanceCapture = function (onDone, opts) {
       function wireFile() {
         var inp = body.querySelector('#bcFile'); if (!inp) return;
         inp.onchange = function () {
-          var file = inp.files && inp.files[0]; if (!file) return;
-          if (!FT._bcQuota(false)) { FT.toast(es ? 'Llegaste al máximo de capturas de hoy.' : 'Daily screenshot limit reached.'); return; }
-          st.phase = 'reading'; var my = ++st.seq;
-          body.innerHTML = '<div class="bc-load"><div class="bc-spin"></div>' + (es ? 'Leyendo tus saldos…' : 'Reading your balances…') + '</div>';
+          var files = Array.prototype.slice.call(inp.files || []); if (!files.length) return;
+          var left = FT._bcLeft();
+          if (left < 1) { FT.toast(es ? 'Llegaste al máximo de capturas de hoy.' : 'Daily screenshot limit reached.'); return; }
+          if (files.length > left) { files = files.slice(0, left); FT.toast(es ? 'Hoy solo te quedan ' + left + ' captura(s); leo las primeras.' : 'Only ' + left + ' screenshot(s) left today; reading the first ones.'); }
+          if (files.length > 5) { files = files.slice(0, 5); FT.toast(es ? 'Leo las primeras 5 imágenes.' : 'Reading the first 5 images.'); }
+          st.phase = 'reading'; var my = ++st.seq, failed = 0;
+          body.innerHTML = '<div class="bc-load"><div class="bc-spin"></div>' + (files.length > 1 ? (es ? 'Leyendo tus ' + files.length + ' capturas…' : 'Reading your ' + files.length + ' screenshots…') : (es ? 'Leyendo tus saldos…' : 'Reading your balances…')) + '</div>';
           setBtn(es ? 'Leyendo…' : 'Reading…', true);
-          FT._bcRead(file).then(function (b64) { return FT._bcAsk(b64); }).then(function (rows) {
-            FT._bcQuota(true); // solo cuenta la lectura que si se completo
+          Promise.all(files.map(function (f) {
+            return FT._bcRead(f).then(function (b64) { return FT._bcAsk(b64); }).then(function (rows) { FT._bcQuota(true); return rows; }).catch(function (err) { console.error('balanceCapture', err); failed++; return null; });
+          })).then(function (lists) {
             if (my !== st.seq) return;
-            st.rows = rows.map(function (r) { return { id: ++st.seq + 1000, t: r.t, n: r.n, a: r.a }; }); st.had = st.rows.length > 0;
+            var ok = lists.filter(function (l) { return l; });
+            if (!ok.length) {
+              FT.toast(es ? '⚠️ No pude leer la imagen. Intenta de nuevo o escribe tus saldos a mano.' : '⚠️ I could not read that image. Try again or type your balances by hand.');
+              showGuide(); return;
+            }
+            var rows = FT._bcMerge(ok);
+            st.rows = rows.map(function (r) { return { id: ++st.seq + 1000, t: r.t, n: r.n, a: r.a, j: !!r.j, p: r.p || '', g: r.g || '', bad: !!r.bad, dn: !!r.dn }; }); st.had = st.rows.length > 0;
             showReview();
-          }).catch(function (err) {
-            console.error('balanceCapture', err);
-            if (my !== st.seq) return;
-            FT.toast(es ? '⚠️ No pude leer la imagen. Intenta de nuevo o escribe tus saldos a mano.' : '⚠️ I could not read that image. Try again or type your balances by hand.');
-            showGuide();
+            if (failed) FT.toast(es ? '⚠️ No pude leer ' + failed + ' de las imágenes. Revisa lo que sí leí.' : '⚠️ I could not read ' + failed + ' of the images. Check what I did read.');
           });
         };
       }
