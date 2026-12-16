@@ -82,6 +82,58 @@ module.exports = async function (t, lib) {
   w.goStep3(); w.finishSetup();
   var ac = FT.checking(), db = FT.debts();
   t.check('al terminar guarda la cuenta y la deuda leidas', ac.length === 1 && ac[0].name === 'SoFi nomina' && ac[0].amount === 6500 && db.length === 1 && db[0].name === 'Visa' && db[0].balance === 1800, JSON.stringify([ac, db]).slice(0, 220));
+
+  // ── correcciones de la revision independiente ──
+  var keepRows = w.W.rows.slice();
+  t.check('_bcNum entiende 1.234,56 / 1,234.56 / 1.500 / 1500.5', FT._bcNum('1.234,56') === 1234.56 && FT._bcNum('1,234.56') === 1234.56 && FT._bcNum('1.500') === 1500 && FT._bcNum('1500.5') === 1500.5 && FT._bcNum('1.500.000') === 1500000);
+  t.check('_bcNum con COP: 1.500 = mil quinientos, 850.000 = 850 mil, coma decimal', FT._bcNum('1.500', true) === 1500 && FT._bcNum('850.000', true) === 850000 && FT._bcNum('12,5', true) === 12.5);
+  var np = FT._bcParse({ accounts: [
+    { name: 'Visa 4111 1111 1111 1111', balance: 10, type: 'tarjeta' },
+    { name: 'Cuenta 1234-5678', balance: 10, type: 'cuenta' },
+    { name: 'Nomina ••4821', balance: 10, type: 'cuenta' },
+    { name: 'Ahorro ****4821', balance: 10, type: 'ahorro' },
+    { name: 'Saldo texto', balance: '1.234,56', type: 'cuenta' }
+  ] });
+  t.check('borra numeros de tarjeta con espacios o guiones y terminaciones enmascaradas', np.every(function (x) { return !/\d{4}/.test(x.n); }) && np[0].n === 'Visa' && np[2].n === 'Nomina' && np[3].n === 'Ahorro', JSON.stringify(np));
+  t.check('un saldo en texto con coma decimal se lee bien', np[4].a === 1234.56, String(np[4].a));
+
+  // el aviso nombra al proveedor de IA
+  lib.click(w, d.getElementById('wCapture'));
+  var bx = last('.ft-modal-box');
+  t.check('el aviso de privacidad dice que se envia a un proveedor de IA y que FinTrack no la guarda', /proveedor de IA/.test(bx.textContent) && /no la guarda/.test(bx.textContent));
+  // el cupo solo se gasta si la lectura se completo
+  FT.set('ft_bc_quota', { d: FT.todayISO(), n: 0 });
+  FT._bcRead = function () { return Promise.resolve('AAAA'); };
+  FT._bcAsk = function () { return Promise.reject(new Error('red')); };
+  fakeFile(last('.ft-modal-box #bcFile'));
+  await lib.sleep(60);
+  t.check('una lectura que falla no gasta cupo', (FT.get('ft_bc_quota', {}) || {}).n === 0, JSON.stringify(FT.get('ft_bc_quota', null)));
+  FT._bcAsk = function () { return Promise.resolve([{ t: 'cuenta', n: 'Uno', a: 100 }]); };
+  fakeFile(last('.ft-modal-box #bcFile'));
+  await lib.sleep(60);
+  t.check('una lectura completa si gasta cupo', (FT.get('ft_bc_quota', {}) || {}).n === 1);
+  // quitar todas las filas no dice "no pude leer"
+  lib.click(w, last('.ft-modal-box').querySelector('[data-rm]'));
+  t.check('quitar todas las filas dice "Quitaste todas las filas"', /Quitaste todas las filas/.test(last('.ft-modal-box').textContent) && !/No pude leer/.test(last('.ft-modal-box').textContent));
+  FT.closeTop();
+  // en COP, un monto editado como 1.500 vale 1500 (y no se duplica una cuenta ya puesta)
+  w.W.rows = []; w.initRows();
+  var cur = d.getElementById('wCurrency'); cur.value = 'COP'; cur.dispatchEvent(new w.Event('change', { bubbles: true }));
+  FT._bcAsk = function () { return Promise.resolve([{ t: 'cuenta', n: 'Bancolombia', a: 900000 }]); };
+  lib.click(w, d.getElementById('wCapture'));
+  fakeFile(last('.ft-modal-box #bcFile'));
+  await lib.sleep(60);
+  var ai = last('.ft-modal-box').querySelector('input.a'); ai.value = '1.500'; ai.dispatchEvent(new w.Event('input', { bubbles: true }));
+  lib.click(w, last('.ft-modal-foot [data-save]'));
+  t.check('con COP, editar el monto como 1.500 guarda 1500', w.W.rows.length === 1 && w.W.rows[0].a === '1500', JSON.stringify(w.W.rows));
+  FT._bcAsk = function () { return Promise.resolve([{ t: 'cuenta', n: 'Bancolombia', a: 1500 }]); };
+  lib.click(w, d.getElementById('wCapture'));
+  fakeFile(last('.ft-modal-box #bcFile'));
+  await lib.sleep(60);
+  lib.click(w, last('.ft-modal-foot [data-save]'));
+  t.check('la misma cuenta (mismo nombre y monto) no se duplica al subir otra captura', w.W.rows.length === 1, JSON.stringify(w.W.rows));
+  cur.value = 'MXN'; cur.dispatchEvent(new w.Event('change', { bubbles: true }));
+  w.W.rows = keepRows; w.drawRows();
   var errs = r.errors.slice();
   r.close();
   t.check('sin errores en captura de saldos', errs.length === 0, errs.join(' | '));

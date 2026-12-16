@@ -492,19 +492,28 @@ function rowTotals() {
 }
 /** "Sube una captura de tu banco": la IA lee nombres y saldos; la persona revisa y confirma en la hoja. */
 function captureBalancesLogin() {
+  var cop = (document.getElementById('wCurrency') || {}).value === 'COP';
   FT.balanceCapture(function (rows) {
     var map = { cuenta: 'cuenta', ahorro: 'ahorro', tarjeta: 'deuda', inversion: 'inv', efectivo: 'efectivo' };
     // Las filas de arranque que no se tocaron se reemplazan por lo que se leyo
     W.rows = W.rows.filter(function (r) { return String(r.n || '').trim() || String(r.a || '').trim(); });
+    var added = 0;
     rows.forEach(function (x) {
-      var row = mkRow(map[x.t] || 'cuenta');
-      row.n = x.n; row.a = String(Math.round(x.a)); // enteros: evita confundir punto decimal con punto de millar (COP)
-      W.rows.push(row);
+      var kind = map[x.t] || 'cuenta';
+      // con COP enteros (el punto es de millar); con otras monedas se conservan los centavos
+      var amt = cop ? String(Math.round(x.a)) : (x.a % 1 ? x.a.toFixed(2) : String(Math.round(x.a)));
+      var nm = String(x.n || '').trim().toLowerCase();
+      // misma cuenta (mismo nombre y monto) ya en la lista: no se duplica
+      var dup = nm && W.rows.some(function (r) { return String(r.n || '').trim().toLowerCase() === nm && String(r.a) === amt; });
+      if (dup) return;
+      var row = mkRow(kind);
+      row.n = x.n; row.a = amt;
+      W.rows.push(row); added++;
     });
     W.balSkipped = false;
     drawRows();
     FT.toast(W.lang === 'es' ? '✅ Listo: revisa las filas y ajusta lo que haga falta' : '✅ Done: check the rows and adjust what you need');
-  });
+  }, { currency: cop ? 'COP' : '' });
 }
 function skipBalances() {
   W.rows = []; W.balSkipped = true; initRows();

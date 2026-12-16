@@ -6977,20 +6977,38 @@ FT._bcCss = function () {
   document.head.appendChild(st);
 };
 /** Limpia lo que devolvió la IA: nombres sin numeros largos (privacidad), saldos validos, tipos conocidos. */
+/** Convierte un monto escrito o devuelto por la IA. cop=true: el punto es de millar y la coma decimal.
+ *  Sin cop: "1.234,56", "1,234.56" y "1500.5" se entienden por la forma; un solo separador seguido de
+ *  exactamente 3 digitos ("1.500") se toma como millar. */
+FT._bcNum = function (v, cop) {
+  if (typeof v === 'number') return isFinite(v) ? v : NaN;
+  var raw = String(v == null ? '' : v), neg = /^\s*(-|\()/.test(raw);
+  var t = raw.replace(/[^0-9.,]/g, '');
+  if (!/\d/.test(t)) return NaN;
+  var dots = (t.match(/\./g) || []).length, commas = (t.match(/,/g) || []).length;
+  if (cop) t = t.replace(/\./g, '').replace(',', '.');
+  else if (dots && commas) { var dec = t.lastIndexOf('.') > t.lastIndexOf(',') ? '.' : ','; var grp = dec === '.' ? ',' : '.'; t = t.split(grp).join('').replace(dec, '.'); }
+  else if (dots > 1) t = t.replace(/\./g, '');
+  else if (commas > 1) t = t.replace(/,/g, '');
+  else if (dots === 1 && /^\d{1,3}\.\d{3}$/.test(t)) t = t.replace('.', '');
+  else if (commas === 1) t = /^\d{1,3},\d{3}$/.test(t) ? t.replace(',', '') : t.replace(',', '.');
+  var n = parseFloat(t);
+  return isFinite(n) ? (neg ? -n : n) : NaN;
+};
 FT._bcParse = function (result) {
   var list = result && (result.accounts || (Array.isArray(result) ? result : null));
   if (!Array.isArray(list)) return [];
   var out = [];
   list.forEach(function (x) {
     if (!x || typeof x !== 'object') return;
-    var bal = typeof x.balance === 'number' ? x.balance : parseFloat(String(x.balance == null ? '' : x.balance).replace(/[^0-9.\-]/g, ''));
+    var bal = FT._bcNum(x.balance, false);
     if (!isFinite(bal)) return;
     bal = Math.abs(Math.round(bal * 100) / 100);
     if (bal > 1e9) return;
     var t = String(x.type || '').toLowerCase();
     if (t === 'prestamo' || t === 'préstamo' || t === 'deuda' || t === 'credito' || t === 'crédito') t = 'tarjeta';
     if (!BC_TYPES[t]) t = 'cuenta';
-    var n = String(x.name == null ? '' : x.name).replace(/\d{5,}/g, '').replace(/[*•·x]{3,}/gi, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    var n = String(x.name == null ? '' : x.name).replace(/[*•·.xX]{2,}[\s-]*\d{2,6}/g, '').replace(/\d(?:[\s-]?\d){3,}/g, '').replace(/[*•·]{2,}/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
     out.push({ t: t, n: n, a: bal });
   });
   return out.slice(0, 12);
@@ -7034,8 +7052,8 @@ FT._bcQuota = function (consume) {
   if (consume) { q.n++; FT.set('ft_bc_quota', q); }
   return true;
 };
-FT.balanceCapture = function (onDone) {
-  var es = FT.lang === 'es', st = { phase: 'guide', rows: [], seq: 0 };
+FT.balanceCapture = function (onDone, opts) {
+  var es = FT.lang === 'es', st = { phase: 'guide', rows: [], seq: 0 }, cop = !!(opts && opts.currency === 'COP');
   FT._bcCss();
   function guideHtml() {
     return '<div class="bc-demo"><div class="bc-phone"><div class="bc-side"></div><div class="bc-hd"></div>' +
@@ -7047,15 +7065,16 @@ FT.balanceCapture = function (onDone) {
       '<div class="c3"><b>3 · ' + (es ? 'Súbela aquí' : 'Upload it here') + '</b>' + (es ? 'Toca "Elegir captura" y escoge esa imagen. Revisas todo antes de guardar.' : 'Tap "Choose screenshot" and pick that image. You review everything before saving.') + '</div>' +
       '</div></div>' +
       '<div class="bc-card bc-priv">🔒 <b>' + (es ? 'Tu privacidad' : 'Your privacy') + '</b><br>' +
-      (es ? 'La imagen se usa <b>solo para leer los nombres y saldos</b> de tus cuentas. FinTrack no la guarda: se lee y se descarta. Nada se agrega sin que tú lo confirmes.' : 'The image is used <b>only to read your account names and balances</b>. FinTrack does not keep it: it is read and discarded. Nothing is added until you confirm it.') + '</div>' +
+      (es ? 'La imagen se usa <b>solo para leer los nombres y saldos</b> de tus cuentas. Se envía a un proveedor de IA (Anthropic) únicamente para leerla. FinTrack no la guarda: se lee y se descarta. Nada se agrega sin que tú lo confirmes.' : 'The image is used <b>only to read your account names and balances</b>. It is sent to an AI provider (Anthropic) only to be read. FinTrack does not keep it: it is read and discarded. Nothing is added until you confirm it.') + '</div>' +
       '<div class="bc-card bc-tip">💡 <b>' + (es ? 'Antes de subirla' : 'Before uploading') + '</b><br>' +
       (es ? 'Tapa o recorta tu <b>nombre</b> y los <b>números de cuenta o tarjeta</b>. Solo necesitamos el nombre de la cuenta y el saldo.' : 'Cover or crop your <b>name</b> and your <b>account or card numbers</b>. We only need the account name and the balance.') +
       '<div class="bc-ex"><span>' + (es ? 'Cuenta de nómina' : 'Payroll account') + '</span><span class="bl">····4821</span><b>$6,500</b></div></div>' +
       '<input type="file" id="bcFile" accept="image/*" hidden>';
   }
   function reviewHtml() {
+    if (!st.rows.length && st.had) return '<div class="bc-card bc-tip">' + (es ? 'Quitaste todas las filas. Prueba con otra captura, o cierra y escribe tus saldos a mano.' : 'You removed every row. Try another screenshot, or close and type your balances by hand.') + '</div>';
     if (!st.rows.length) return '<div class="bc-card bc-tip">' + (es ? 'No pude leer saldos en esa imagen. Prueba con otra captura donde se vean tus cuentas con su saldo.' : 'I could not read balances in that image. Try another screenshot that shows your accounts and their balance.') + '</div>';
-    return '<div class="bc-card bc-priv">' + (es ? '✅ Esto es lo que entendí. <b>Revisa que los nombres y los números estén bien</b> y corrige lo que haga falta.' : '✅ Here is what I understood. <b>Check the names and numbers</b> and fix anything that is off.') + '</div>' +
+    return '<div class="bc-card bc-priv">' + (es ? '✅ Esto es lo que entendí. <b>Revisa que los nombres y los números estén bien</b> y corrige lo que haga falta. Si una cuenta está en rojo (sobregiro) o es una tarjeta, cámbiala a «Tarjeta o deuda».' : '✅ Here is what I understood. <b>Check the names and numbers</b> and fix anything that is off. If an account is overdrawn or is a card, change it to "Card or debt".') + '</div>' +
       st.rows.map(function (r) {
         return '<div class="bc-row" data-i="' + r.id + '"><div class="t"><select data-k="t">' +
           Object.keys(BC_TYPES).map(function (k) { return '<option value="' + k + '"' + (r.t === k ? ' selected' : '') + '>' + BC_TYPES[k].ic + ' ' + (es ? BC_TYPES[k].es : BC_TYPES[k].en) + '</option>'; }).join('') +
@@ -7092,7 +7111,7 @@ FT.balanceCapture = function (onDone) {
         body.oninput = function (e) {
           var el = e.target, row = el.closest && el.closest('.bc-row'); if (!row) return;
           var id = +row.getAttribute('data-i'), k = el.getAttribute('data-k');
-          st.rows.forEach(function (r) { if (r.id === id) { if (k === 'a') { var v = FT.numMoney(el.value); r.a = isFinite(v) && v >= 0 ? v : 0; } else r[k] = el.value; } });
+          st.rows.forEach(function (r) { if (r.id === id) { if (k === 'a') { var v = FT._bcNum(el.value, cop); r.a = isFinite(v) && v >= 0 ? v : 0; } else r[k] = el.value; } });
         };
         body.onchange = function (e) { if (e.target.getAttribute && e.target.getAttribute('data-k') === 't') body.oninput(e); };
         body.onclick = function (e) {
@@ -7104,13 +7123,14 @@ FT.balanceCapture = function (onDone) {
         var inp = body.querySelector('#bcFile'); if (!inp) return;
         inp.onchange = function () {
           var file = inp.files && inp.files[0]; if (!file) return;
-          if (!FT._bcQuota(true)) { FT.toast(es ? 'Llegaste al máximo de capturas de hoy.' : 'Daily screenshot limit reached.'); return; }
+          if (!FT._bcQuota(false)) { FT.toast(es ? 'Llegaste al máximo de capturas de hoy.' : 'Daily screenshot limit reached.'); return; }
           st.phase = 'reading'; var my = ++st.seq;
           body.innerHTML = '<div class="bc-load"><div class="bc-spin"></div>' + (es ? 'Leyendo tus saldos…' : 'Reading your balances…') + '</div>';
           setBtn(es ? 'Leyendo…' : 'Reading…', true);
           FT._bcRead(file).then(function (b64) { return FT._bcAsk(b64); }).then(function (rows) {
+            FT._bcQuota(true); // solo cuenta la lectura que si se completo
             if (my !== st.seq) return;
-            st.rows = rows.map(function (r) { return { id: ++st.seq + 1000, t: r.t, n: r.n, a: r.a }; });
+            st.rows = rows.map(function (r) { return { id: ++st.seq + 1000, t: r.t, n: r.n, a: r.a }; }); st.had = st.rows.length > 0;
             showReview();
           }).catch(function (err) {
             console.error('balanceCapture', err);
