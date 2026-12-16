@@ -114,5 +114,21 @@ module.exports = async function (t, lib) {
   t.check('sin escribir montos no se crea ninguna cuenta (aunque no pulses Saltar)', (w3.FT.checking() || []).length === 0 && w3.FT.savingsBalance() === 0 && w3.FT.user().balancesSkipped === true);
   var errs3 = r3.errors.slice();
   r3.close();
-  t.check('sin errores en el registro corto', errs.length === 0 && errs2.length === 0 && errs3.length === 0, errs.concat(errs2, errs3).join(' | '));
+  // COP: "1.800" es mil ochocientos (punto de millar); montos negativos no cuentan en los totales
+  var r4 = await lib.load('/login.html', { ls: { ft_user_setup: '', ft_user: '' } });
+  var w4 = r4.w, d4 = r4.d;
+  w4.startWizard();
+  lib.click(w4, d4.querySelector('#wFreq button[data-f="monthly"]'));
+  w4.goStep2(); w4.wzGo(2);
+  var cur = d4.getElementById('wCurrency'); cur.value = 'COP'; cur.dispatchEvent(new w4.Event('change', { bubbles: true }));
+  var ins = d4.querySelectorAll('#wRows .bl-row')[0].querySelectorAll('input');
+  ins[1].value = '1.800'; ins[1].dispatchEvent(new w4.Event('input', { bubbles: true }));
+  var ins2 = d4.querySelectorAll('#wRows .bl-row')[1].querySelectorAll('input');
+  ins2[1].value = '-500'; ins2[1].dispatchEvent(new w4.Event('input', { bubbles: true }));
+  t.check('con COP, 1.800 se lee como mil ochocientos y los negativos no suman', /1,?800/.test(d4.getElementById('wTotHave').textContent) && !/2,?300|1,?300/.test(d4.getElementById('wTotHave').textContent), d4.getElementById('wTotHave').textContent);
+  w4.goStep3(); w4.finishSetup();
+  t.check('con COP guarda 1800 y el formato latino', (w4.FT.checking()[0] || {}).amount === 1800 && w4.FT.user().numFormat === 'latam' && w4.FT.checking().length === 1, JSON.stringify(w4.FT.checking()));
+  var errs4 = r4.errors.slice();
+  r4.close();
+  t.check('sin errores en el registro corto', errs.length === 0 && errs2.length === 0 && errs3.length === 0 && errs4.length === 0, errs.concat(errs2, errs3, errs4).join(' | '));
 };

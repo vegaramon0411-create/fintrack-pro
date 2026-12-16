@@ -243,7 +243,7 @@
         <div class="bl-tot"><div><span data-es="Tienes" data-en="You have">Tienes</span><b id="wTotHave">$0</b></div><div><span data-es="Debes" data-en="You owe">Debes</span><b id="wTotOwe">$0</b></div></div>
         <div class="bl-warn" data-es="💡 Si tu ahorro está dentro de tu cuenta del banco, réstalo del banco y ponlo solo en su ahorro. Así no se cuenta dos veces." data-en="💡 If your savings sit inside your bank account, subtract them from the bank and enter them only under savings. That way they are not counted twice.">💡 Si tu ahorro está dentro de tu cuenta del banco, réstalo del banco y ponlo solo en su ahorro. Así no se cuenta dos veces.</div>
         <div class="fld"><label data-es="Moneda" data-en="Currency">Moneda</label>
-          <select id="wCurrency">
+          <select id="wCurrency" onchange="W.currency=this.value; rowTotals()">
             <option value="MXN">MXN ($)</option>
             <option value="COP">COP ($)</option>
             <option value="USD">USD ($)</option>
@@ -438,6 +438,17 @@ var RK = {
   inv:      { ic: '📈', es: 'Inversión', en: 'Investment', phEs: 'Ej. Fidelity, VOO, Bitcoin', phEn: 'E.g. Fidelity, VOO, Bitcoin' },
   deuda:    { ic: '💳', es: 'Deuda', en: 'Debt', phEs: 'Ej. Visa Chase', phEn: 'E.g. Chase Visa', debt: true }
 };
+/** Monto escrito en la pantalla 2. Con COP el punto es de millar y la coma decimal ("1.800" = 1800);
+ *  con las demas monedas se usa el formato normal de la app. */
+function wnum(v) {
+  var c = document.getElementById('wCurrency');
+  if (c && c.value === 'COP') {
+    var raw = String(v == null ? '' : v), neg = /^\s*-/.test(raw);
+    var t = raw.replace(/[^0-9.,]/g, '').replace(/\./g, '').replace(',', '.');
+    return (parseFloat(t) || 0) * (neg ? -1 : 1);
+  }
+  return FT.numMoney(v) || 0;
+}
 var _rowUid = 0;
 function mkRow(k) { return { id: ++_rowUid, k: k, n: '', a: '', t: '' }; }
 function initRows() { W.rows = ['cheques', 'efectivo', 'libre'].map(mkRow); drawRows(); }
@@ -465,7 +476,7 @@ function addRow(k) { W.rows.push(mkRow(k)); drawRows(true); }
 function rmRow(id) { W.rows = W.rows.filter(function (r) { return r.id !== id; }); drawRows(); }
 function rowTotals() {
   var have = 0, owe = 0;
-  W.rows.forEach(function (r) { var a = FT.numMoney(r.a) || 0; if (RK[r.k].debt) owe += a; else have += a; });
+  W.rows.forEach(function (r) { var a = Math.max(0, wnum(r.a)); if (RK[r.k].debt) owe += a; else have += a; });
   var h = document.getElementById('wTotHave'), o = document.getElementById('wTotOwe');
   if (h) h.textContent = FT.money(have, { cents: true }); if (o) o.textContent = FT.money(owe, { cents: true });
 }
@@ -549,12 +560,20 @@ function renderDayOptions() {
 }
 /* ─── FIN DEL REGISTRO ─── */
 var _finishing = false;
-function anyRowsTyped() { return W.rows.some(function (r) { return (FT.numMoney(r.a) || 0) > 0 || (r.k === 'meta' && (FT.numMoney(r.t) || 0) > 0); }); }
+function anyRowsTyped() { return W.rows.some(function (r) { return wnum(r.a) > 0 || (r.k === 'meta' && wnum(r.t) > 0); }); }
 function finishSetup() {
+  if (_finishing) return; _finishing = true;
+  try { doFinishSetup(); } catch (e) {
+    console.error('finishSetup', e);
+    FT.toast(W.lang === 'es' ? '⚠️ No se pudo guardar todo. Revisa tus cuentas en la app.' : '⚠️ Not everything could be saved. Check your accounts in the app.');
+    FT.setRaw('ft_onboarding_saldos_done', '1');
+    setTimeout(function () { location.replace('dashboard.html'); }, 1800);
+  }
+}
+function doFinishSetup() {
   var name = (document.getElementById('wName').value || '').trim() || googleUser.name || 'Usuario';
   W.currency = document.getElementById('wCurrency').value;
   var m = METHODS.find(function (x) { return x.id === W.method; }) || METHODS[0];
-  if (_finishing) return; _finishing = true;
   function pct(key) { var p = m.parts.find(function (x) { return x[0] === key; }); return p ? p[1] : 0; }
   var needsPct = pct('needs') || pct('spend');
   var wantsPct = pct('wants');
@@ -562,7 +581,7 @@ function finishSetup() {
 
   var user = {
     name: name, email: W.email || googleUser.email || '', photo: W.avatar || '',
-    income: W.income, currency: W.currency, lang: W.lang, report: W.report,
+    income: W.income, currency: W.currency, numFormat: W.currency === 'COP' ? 'latam' : 'us', lang: W.lang, report: W.report,
     payFreq: W.freq, payDay: W.payDay, payAuto: W.payAuto, payAnchor: W.freq === 'biweekly' ? (W.payAnchor || '') : '',
     // 15-oct-2026: antes guardaba savingsPct:20 fijo (ignorando el metodo
     // que de verdad elegiste en el wizard) y nunca guardaba needsPct/
@@ -589,7 +608,7 @@ function finishSetup() {
   function rid(p) { return p + Date.now() + '_' + Math.random().toString(36).slice(2, 7); }
   var accts = [], goals = [], invs = [], debts = [], anyRow = false;
   W.rows.forEach(function (r) {
-    var K = RK[r.k], amt = FT.numMoney(r.a) || 0, tgt = FT.numMoney(r.t) || 0;
+    var K = RK[r.k], amt = wnum(r.a), tgt = wnum(r.t);
     if (!(amt > 0 || (r.k === 'meta' && tgt > 0))) return;
     anyRow = true;
     var nm = (r.n || '').trim() || (es ? K.es : K.en);
