@@ -3605,6 +3605,7 @@ FT._quickEntryLayout = function (body, es) {
       main.forEach(function (n) { var o = opts.find(function (x) { return x.textContent.indexOf(n) >= 0; }); if (o) all.push(o); });
       var mk = function (txt, on) { var b = document.createElement('button'); b.type = 'button'; b.className = 'tap'; b.textContent = txt; b.style.cssText = 'padding:7px 12px;border-radius:99px;border:.5px solid var(--hair2);background:' + (on ? 'var(--g-light)' : '#fff') + ';color:' + (on ? 'var(--g-dark)' : 'var(--ink)') + ';font:800 12px var(--ui-font);box-shadow:0 2px 6px -3px rgba(20,20,30,.25);cursor:pointer'; return b; };
       var btns = all.map(function (o) { var b = mk(o.textContent, o.value === cat.value); b.onclick = function () { cat.value = o.value; btns.forEach(function (x) { x.style.background = '#fff'; x.style.color = 'var(--ink)'; }); b.style.background = 'var(--g-light)'; b.style.color = 'var(--g-dark)'; catF.style.display = 'none'; }; chips.appendChild(b); return b; });
+      cat.addEventListener('change', function () { btns.forEach(function (b, i) { var on = all[i].value === cat.value; b.style.background = on ? 'var(--g-light)' : '#fff'; b.style.color = on ? 'var(--g-dark)' : 'var(--ink)'; }); });
       var more = mk((es ? 'Más…' : 'More…'), false); more.onclick = function () { catF.style.display = ''; more.style.display = 'none'; };
       chips.appendChild(more);
       var lab = document.createElement('label'); lab.textContent = es ? 'Categoría' : 'Category'; lab.style.cssText = 'display:block;font-size:11px;font-weight:800;color:var(--text3);margin:2px 0 6px';
@@ -3616,9 +3617,12 @@ FT._quickEntryLayout = function (body, es) {
     if (dateF) {
       var moreBox = document.createElement('div'); moreBox.id = 'eMore'; moreBox.style.display = 'none';
       var link = document.createElement('button'); link.type = 'button'; link.className = 'tap'; link.style.cssText = 'display:block;margin:2px auto 10px;background:none;border:none;color:var(--g-main);font:800 12px var(--ui-font);cursor:pointer';
-      var setLink = function (open) { link.textContent = (es ? 'Hoy · cambiar fecha o cuenta ' : 'Today · change date or account ') + (open ? '▴' : '▾'); };
+      var acctSel = body.querySelector('#eAcctPers') || body.querySelector('#eAcctIn');
+      var acctTxt = function () { var o = acctSel && acctSel.value ? acctSel.options[acctSel.selectedIndex].textContent.replace(/\s*\(.*$/, '') : ''; return o ? ' · ' + o : ''; };
+      var setLink = function (open) { link.textContent = (es ? 'Hoy' : 'Today') + acctTxt() + ' · ' + (es ? 'cambiar fecha o cuenta ' : 'change date or account ') + (open ? '▴' : '▾'); };
       setLink(false);
       link.onclick = function () { var open = moreBox.style.display === 'none'; moreBox.style.display = open ? '' : 'none'; setLink(open); };
+      if (acctSel) acctSel.addEventListener('change', function () { setLink(moreBox.style.display !== 'none'); });
       dateF.parentNode.insertBefore(link, dateF); dateF.parentNode.insertBefore(moreBox, dateF); moreBox.appendChild(dateF);
       ['#eAcctPersWrap'].forEach(function (q) { var n = body.querySelector(q); if (n) moreBox.appendChild(n); });
       var aIn = body.querySelector('#eAcctIn'); if (aIn && aIn.closest('.ft-field')) moreBox.appendChild(aIn.closest('.ft-field'));
@@ -3782,7 +3786,7 @@ function openEntry(type, preset) {
             : (realType === 'ingreso' && body.querySelector('#eAcctIn') ? (body.querySelector('#eAcctIn').value || undefined) : undefined))
       };
       if (!o.desc) o.desc = (o.cat ? String(o.cat).replace(/^[^A-Za-z\u00C0-\u017F]+/, '').trim() : '') || titles[type] || '';   // nota opcional: si no escribes, queda la categoria o el tipo
-      if (!o.desc || !FT.numMoney(o.amount) || !o.date) { FT.toast(FT.lang === 'es' ? 'Escribe el monto' : 'Enter the amount'); return true; }
+      if (!o.desc || !FT.numMoney(o.amount) || !o.date) { FT.toast(!FT.numMoney(o.amount) ? (FT.lang === 'es' ? 'Escribe el monto' : 'Enter the amount') : (FT.lang === 'es' ? 'Revisa la fecha' : 'Check the date')); return true; }
 
       // Aporte al hogar: se anota como aporte del hogar, sin tocar el presupuesto personal.
       if (realType === 'ingreso' && state.incomeHogar) {
@@ -6868,17 +6872,17 @@ FT.openHogarBackups = function () {
     btn.addEventListener('click', function () {
       var id = btn.closest('[data-hb]').getAttribute('data-hb'), act = btn.getAttribute('data-hb-act');
       if (act === 'dl') { FT.hogarBackupDownload(id); return; }
+      FT.closeTop();   // primero se cierra esta hoja; la confirmacion se abre despues (si no, closeTop cerraria la confirmacion)
       if (act === 'del') {
-        FT.confirm(es ? '¿Borrar esta copia? No se puede deshacer.' : 'Delete this copy? This cannot be undone.', { okLabel: es ? 'Borrar' : 'Delete' }).then(function (ok) { if (ok) { FT.hogarBackupDelete(id); FT.toast(es ? 'Copia borrada' : 'Copy deleted'); } });
-        FT.closeTop(); return;
+        FT.confirm(es ? '¿Borrar esta copia? No se puede deshacer.' : 'Delete this copy? This cannot be undone.', { okLabel: es ? 'Borrar' : 'Delete' }).then(function (ok) { if (ok) { FT.hogarBackupDelete(id); FT.toast(es ? 'Copia borrada' : 'Copy deleted'); document.dispatchEvent(new CustomEvent('ft:datachanged')); } });
+        return;
       }
-      FT.confirm(es ? 'Se vuelven a poner aquí lo compartido de esta copia (lo que ya tengas no se duplica). ¿Continuar?' : 'The shared items from this copy come back here (nothing is duplicated). Continue?', { okLabel: es ? 'Restaurar' : 'Restore' }).then(function (ok) {
+      FT.confirm(es ? 'Se vuelven a poner aquí las cuentas, movimientos y fondos compartidos de esta copia (lo que ya tengas no se duplica). OJO: los saldos son los de la fecha de la copia. ¿Continuar?' : 'The shared accounts, entries and funds from this copy come back here (nothing is duplicated). NOTE: balances are those from the date of the copy. Continue?', { okLabel: es ? 'Restaurar' : 'Restore' }).then(function (ok) {
         if (!ok) return;
         FT.hogarBackupRestore(id);
         FT.toast(es ? '✓ Hogar restaurado en este teléfono. Invita de nuevo a tu pareja para compartir.' : '✓ Household restored on this phone. Invite your partner again to share.');
         document.dispatchEvent(new CustomEvent('ft:datachanged'));
       });
-      FT.closeTop();
     });
   });
 };
@@ -6893,10 +6897,10 @@ FT.hogarClosedCheck = function () {
     FT._hcBusy = true;
     FT.checkPartner(u.email).then(function (data) {
       FT._hcBusy = false;
-      if (!data || !(data.closed === true || data.status === 'closed')) return;
+      if (!data || data.closed !== true) return;
       var es = FT.lang === 'es', who = h.partnerName || (es ? 'Tu pareja' : 'Your partner');
       var done = function (save) {
-        if (save) { var s = FT.hogarBackupMake('partner-left'); FT.toast(s ? (es ? '💾 Copia guardada en este teléfono' : '💾 Copy saved on this phone') : (es ? 'No se pudo guardar la copia' : 'Could not save the copy')); }
+        if (save) { var s = FT.hogarBackupMake('partner-left'); if (!s) { FT.toast(es ? 'No se pudo guardar la copia (poco espacio). Intenta de nuevo o continúa sin copia.' : 'Could not save the copy (low storage). Try again or continue without one.'); return false; } FT.toast(es ? '💾 Copia guardada en este teléfono' : '💾 Copy saved on this phone'); }
         FT.hogarLocalLeave();
         FT.gas('ackClosed', { email: u.email }).catch(function () {});
         document.dispatchEvent(new CustomEvent('ft:datachanged'));

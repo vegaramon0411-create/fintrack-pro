@@ -30,7 +30,16 @@ module.exports = async function (t, lib) {
   // la pantalla de copias
   w.FT.openHogarBackups(); await lib.sleep(200);
   t.check('la pantalla de copias lista las copias con Restaurar / Descargar / Borrar', d.querySelectorAll('[data-hb]').length === 2 && d.querySelectorAll('[data-hb-act="restore"]').length === 2);
-  w.FT.closeTop();
+  // botones reales (antes Restaurar y Borrar no hacian nada)
+  w.FT.set('ft_data', { transactions: [txs[1]], emergency: 0 });
+  lib.click(w, d.querySelector('[data-hb-act="restore"]')); await lib.sleep(400);
+  lib.click(w, lib.btn(d, /^Restaurar$/)); await lib.sleep(400);
+  t.check('el boton Restaurar de la pantalla si restaura', w.FT.data().transactions.some(function (x) { return x.id === 1; }));
+  w.FT.openHogarBackups(); await lib.sleep(200);
+  var nb = w.FT.hogarBackups().length;
+  lib.click(w, d.querySelector('[data-hb-act="del"]')); await lib.sleep(400);
+  lib.click(w, lib.btn(d, /^Borrar$/)); await lib.sleep(400);
+  t.check('el boton Borrar de la pantalla si borra la copia', w.FT.hogarBackups().length === nb - 1);
 
   // aviso de que la pareja salio
   w.FT.saveHogar({ connected: true, partnerName: 'Sofi', partnerEmail: 'sofi@test.com', mode: '5050' });
