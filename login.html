@@ -54,6 +54,25 @@
   .plan-box .pr:last-child{border-bottom:none;}
   .plan-box .pr b{font-family:var(--round-font);font-weight:900;color:var(--g-dark);}
   .wz-note{font-size:11.5px;color:var(--text3);line-height:1.45;margin:2px 0 14px;}
+  .bl-row{background:var(--surface,#fff);border:1px solid var(--hair);border-radius:16px;padding:10px 12px;margin-bottom:10px;box-shadow:0 10px 20px -14px rgba(15,81,50,.4),0 1px 0 rgba(255,255,255,.8) inset;}
+  .bl-row.debt{border-color:#F1CFCF;background:#FFF9F9;}
+  .bl-row .rh{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
+  .bl-row .ic{width:30px;height:30px;border-radius:9px;background:var(--g-light);display:grid;place-items:center;font-size:15px;flex:none;}
+  .bl-row.debt .ic{background:#FBE5E5;}
+  .bl-row .kind{font-size:11px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;flex:1;}
+  .bl-row .rm{border:0;background:var(--sunk,#eef1f2);color:var(--text3);width:26px;height:26px;border-radius:50%;font-size:13px;font-weight:800;cursor:pointer;}
+  .bl-row .f{display:flex;gap:8px;}
+  .bl-row .f input,.bl-row .tgt input{min-width:0;border:1.5px solid var(--hair);background:var(--sunk,#f3f6f4);border-radius:12px;padding:11px 12px;font-size:15px;font-weight:700;color:var(--text);outline:none;font-family:inherit;}
+  .bl-row .f input{flex:1;} .bl-row .f input.amt{flex:0 0 42%;text-align:right;}
+  .bl-row .tgt{margin-top:8px;} .bl-row .tgt label{font-size:11px;font-weight:700;color:var(--text3);display:block;} .bl-row .tgt input{width:100%;margin-top:3px;font-size:14px;}
+  .bl-row input:focus{border-color:var(--g-main);background:#fff;box-shadow:0 0 0 3px var(--g-light);}
+  .bl-add{margin:4px 0 12px;} .bl-add .tt{font-size:12px;font-weight:800;color:var(--text2);margin-bottom:6px;}
+  .bl-add .chips{display:flex;flex-wrap:wrap;gap:7px;}
+  .bl-add .chips button{border:1px solid var(--hair);background:var(--surface,#fff);border-radius:99px;padding:9px 13px;font-size:12.5px;font-weight:800;color:var(--g-dark);box-shadow:0 5px 10px -7px rgba(15,81,50,.5),0 1px 0 rgba(255,255,255,.8) inset;font-family:inherit;cursor:pointer;}
+  .bl-add .chips button.d{color:#D64545;}
+  .bl-tot{background:linear-gradient(135deg,var(--g-dark),var(--g-main));color:#fff;border-radius:16px;padding:12px 14px;margin:6px 0 10px;box-shadow:0 14px 24px -14px rgba(15,81,50,.7);}
+  .bl-tot div{display:flex;justify-content:space-between;font-size:13px;font-weight:700;padding:2px 0;} .bl-tot b{font-size:16px;font-weight:900;}
+  .bl-warn{background:#FFF7E0;border:1px solid #F1E2A8;border-radius:12px;padding:9px 11px;font-size:12px;color:#6B5710;line-height:1.4;margin-bottom:12px;}
   .lg-skip{font-size:13px;font-weight:800;color:var(--g-main);text-align:center;padding:12px;cursor:pointer;}
 
   .fld{margin-bottom:15px;}
@@ -205,18 +224,26 @@
         <button class="lg-btn primary" onclick="goStep2()"><span data-es="Continuar" data-en="Continue">Continuar</span> →</button>
       </div>
 
-      <!-- Pantalla 2: cuánto tienes hoy -->
+      <!-- Pantalla 2: donde tienes tu dinero (lista armable) -->
       <div class="wz-pane" id="wp2">
-        <div class="lg-t" data-es="Cuánto tienes hoy" data-en="What you have today">Cuánto tienes hoy</div>
-        <div class="lg-s" data-es="Lo que hay ahora en tus cuentas. Aproximado está bien." data-en="What is in your accounts right now. Approximate is fine.">Lo que hay ahora en tus cuentas. Aproximado está bien.</div>
-        <div class="fld"><label data-es="En el banco (cheques)" data-en="In the bank (checking)">En el banco (cheques)</label>
-          <div class="inc-in"><span>$</span><input type="text" id="wBalCheck" inputmode="decimal" autocomplete="off" placeholder="0" oninput="W.balCheck=this.value"></div></div>
-        <div class="fld"><label data-es="Efectivo" data-en="Cash">Efectivo</label>
-          <div class="inc-in"><span>$</span><input type="text" id="wBalCash" inputmode="decimal" autocomplete="off" placeholder="0" oninput="W.balCash=this.value"></div></div>
-        <div class="fld"><label data-es="Ahorros" data-en="Savings">Ahorros</label>
-          <div class="inc-in"><span>$</span><input type="text" id="wBalSav" inputmode="decimal" autocomplete="off" placeholder="0" oninput="W.balSav=this.value"></div></div>
+        <div class="lg-t" data-es="¿Dónde tienes tu dinero?" data-en="Where is your money?">¿Dónde tienes tu dinero?</div>
+        <div class="lg-s" data-es="Agrega cada cuenta, ahorro o apartado con lo que tiene hoy. Aproximado está bien. Puedes agregar todos los que quieras." data-en="Add each account, saving or set-aside with what it holds today. Approximate is fine. Add as many as you want.">Agrega cada cuenta, ahorro o apartado con lo que tiene hoy. Aproximado está bien. Puedes agregar todos los que quieras.</div>
+        <div id="wRows"></div>
+        <div class="bl-add">
+          <div class="tt" data-es="＋ Agregar:" data-en="＋ Add:">＋ Agregar:</div>
+          <div class="chips">
+            <button type="button" onclick="addRow('cuenta')" data-es="🏦 Otra cuenta de banco" data-en="🏦 Another bank account">🏦 Otra cuenta de banco</button>
+            <button type="button" onclick="addRow('ahorro')" data-es="💰 Ahorro con nombre" data-en="💰 Named savings">💰 Ahorro con nombre</button>
+            <button type="button" onclick="addRow('emerg')" data-es="🛡️ Fondo de emergencia" data-en="🛡️ Emergency fund">🛡️ Fondo de emergencia</button>
+            <button type="button" onclick="addRow('meta')" data-es="🎯 Meta o apartado" data-en="🎯 Goal or set-aside">🎯 Meta o apartado</button>
+            <button type="button" onclick="addRow('inv')" data-es="📈 Inversión" data-en="📈 Investment">📈 Inversión</button>
+            <button type="button" class="d" onclick="addRow('deuda')" data-es="💳 Deuda" data-en="💳 Debt">💳 Deuda</button>
+          </div>
+        </div>
+        <div class="bl-tot"><div><span data-es="Tienes" data-en="You have">Tienes</span><b id="wTotHave">$0</b></div><div><span data-es="Debes" data-en="You owe">Debes</span><b id="wTotOwe">$0</b></div></div>
+        <div class="bl-warn" data-es="💡 Si tu ahorro está dentro de tu cuenta del banco, réstalo del banco y ponlo solo en su ahorro. Así no se cuenta dos veces." data-en="💡 If your savings sit inside your bank account, subtract them from the bank and enter them only under savings. That way they are not counted twice.">💡 Si tu ahorro está dentro de tu cuenta del banco, réstalo del banco y ponlo solo en su ahorro. Así no se cuenta dos veces.</div>
         <div class="fld"><label data-es="Moneda" data-en="Currency">Moneda</label>
-          <select id="wCurrency">
+          <select id="wCurrency" onchange="W.currency=this.value; rowTotals()">
             <option value="MXN">MXN ($)</option>
             <option value="COP">COP ($)</option>
             <option value="USD">USD ($)</option>
@@ -262,7 +289,7 @@ var CLIENT_ID = '12848791271-7v9r1afka2bq3e86n1sas4g6usq846o8.apps.googleusercon
 var W = {
   name: '', email: '', avatar: '',
   income: 3000, freq: 'biweekly', payDay: '15', payAuto: true,
-  method: '50/30/20', fixed: [], balCheck: '', balCash: '', balSav: '', balSkipped: false,
+  method: '50/30/20', fixed: [], rows: [], balSkipped: false,
   lang: 'es', currency: 'MXN', report: true
 };
 var googleUser = {};
@@ -291,7 +318,7 @@ function lgSetLang(l) {
   FT.setLang(W.lang);
   document.getElementById('lgES').classList.toggle('on', W.lang === 'es');
   document.getElementById('lgEN').classList.toggle('on', W.lang === 'en');
-  renderDayOptions(); renderPlan();
+  renderDayOptions(); renderPlan(); drawRows();
 }
 
 /* ─── VISTAS ─── */
@@ -399,9 +426,62 @@ function goStep2() {
   wzGo(2);
 }
 function goStep3() { renderPlan(); wzGo(3); }
+/* ─── PANTALLA 2: lista armable ─── */
+var RK = {
+  cheques:  { ic: '🏦', es: 'Cuenta de cheques', en: 'Checking account', phEs: 'Cuenta de cheques', phEn: 'Checking account' },
+  cuenta:   { ic: '🏦', es: 'Cuenta de banco', en: 'Bank account', phEs: 'Ej. Mi cuenta de SoFi', phEn: 'E.g. My SoFi account' },
+  efectivo: { ic: '💵', es: 'Efectivo', en: 'Cash', phEs: 'Efectivo', phEn: 'Cash' },
+  libre:    { ic: '💰', es: 'Ahorro libre', en: 'Free savings', phEs: 'Ahorro libre', phEn: 'Free savings' },
+  ahorro:   { ic: '💰', es: 'Ahorro con nombre', en: 'Named savings', phEs: 'Ej. Ahorro para el carro', phEn: 'E.g. Car savings' },
+  emerg:    { ic: '🛡️', es: 'Fondo de emergencia', en: 'Emergency fund', phEs: 'Fondo de emergencia', phEn: 'Emergency fund' },
+  meta:     { ic: '🎯', es: 'Meta o apartado', en: 'Goal or set-aside', phEs: 'Ej. Vacaciones', phEn: 'E.g. Vacation', tgt: true },
+  inv:      { ic: '📈', es: 'Inversión', en: 'Investment', phEs: 'Ej. Fidelity, VOO, Bitcoin', phEn: 'E.g. Fidelity, VOO, Bitcoin' },
+  deuda:    { ic: '💳', es: 'Deuda', en: 'Debt', phEs: 'Ej. Visa Chase', phEn: 'E.g. Chase Visa', debt: true }
+};
+/** Monto escrito en la pantalla 2. Con COP el punto es de millar y la coma decimal ("1.800" = 1800);
+ *  con las demas monedas se usa el formato normal de la app. */
+function wnum(v) {
+  var c = document.getElementById('wCurrency');
+  if (c && c.value === 'COP') {
+    var raw = String(v == null ? '' : v), neg = /^\s*-/.test(raw);
+    var t = raw.replace(/[^0-9.,]/g, '').replace(/\./g, '').replace(',', '.');
+    return (parseFloat(t) || 0) * (neg ? -1 : 1);
+  }
+  return FT.numMoney(v) || 0;
+}
+var _rowUid = 0;
+function mkRow(k) { return { id: ++_rowUid, k: k, n: '', a: '', t: '' }; }
+function initRows() { W.rows = ['cheques', 'efectivo', 'libre'].map(mkRow); drawRows(); }
+function escA(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+function drawRows(focusLast) {
+  var box = document.getElementById('wRows'); if (!box) return;
+  var es = W.lang === 'es';
+  box.innerHTML = W.rows.map(function (r) {
+    var K = RK[r.k];
+    return '<div class="bl-row' + (K.debt ? ' debt' : '') + '"><div class="rh"><div class="ic">' + K.ic + '</div><div class="kind">' + (es ? K.es : K.en) + '</div>' +
+      '<button type="button" class="rm" aria-label="' + (es ? 'Quitar' : 'Remove') + '" onclick="rmRow(' + r.id + ')">✕</button></div>' +
+      '<div class="f"><input type="text" data-rid="' + r.id + '" data-f="n" placeholder="' + escA(es ? K.phEs : K.phEn) + '" value="' + escA(r.n) + '">' +
+      '<input type="text" class="amt" inputmode="decimal" data-rid="' + r.id + '" data-f="a" placeholder="$0" value="' + escA(r.a) + '"></div>' +
+      (K.tgt ? '<div class="tgt"><label>' + (es ? '¿Cuánto quieres juntar? (opcional)' : 'How much do you want to save? (optional)') + '</label><input type="text" inputmode="decimal" data-rid="' + r.id + '" data-f="t" placeholder="$0" value="' + escA(r.t) + '"></div>' : '') + '</div>';
+  }).join('');
+  box.oninput = function (e) {
+    var el = e.target, id = +el.getAttribute('data-rid'), fld = el.getAttribute('data-f'); if (!id || !fld) return;
+    W.rows.forEach(function (r) { if (r.id === id) r[fld] = el.value; });
+    rowTotals();
+  };
+  rowTotals();
+  if (focusLast) { var ins = box.querySelectorAll('.bl-row:last-child input'); if (ins[0]) ins[0].focus(); }
+}
+function addRow(k) { W.rows.push(mkRow(k)); drawRows(true); }
+function rmRow(id) { W.rows = W.rows.filter(function (r) { return r.id !== id; }); drawRows(); }
+function rowTotals() {
+  var have = 0, owe = 0;
+  W.rows.forEach(function (r) { var a = Math.max(0, wnum(r.a)); if (RK[r.k].debt) owe += a; else have += a; });
+  var h = document.getElementById('wTotHave'), o = document.getElementById('wTotOwe');
+  if (h) h.textContent = FT.money(have, { cents: true }); if (o) o.textContent = FT.money(owe, { cents: true });
+}
 function skipBalances() {
-  W.balCheck = W.balCash = W.balSav = ''; W.balSkipped = true;
-  ['wBalCheck','wBalCash','wBalSav'].forEach(function (id) { document.getElementById(id).value = ''; });
+  W.rows = []; W.balSkipped = true; initRows();
   goStep3();
 }
 function renderPlan() {
@@ -418,7 +498,7 @@ function startWizard() {
   document.getElementById('wName').value = W.name || googleUser.name || '';
   document.getElementById('wAnchorWrap').style.display = W.freq === 'biweekly' ? '' : 'none'; // freq por default ya es 'biweekly'
   document.getElementById('wDayWrap').style.display = W.freq === 'biweekly' ? 'none' : '';
-  renderDayOptions(); onIncome();
+  renderDayOptions(); onIncome(); if (!W.rows.length) initRows();
   wzGo(1);
   lgShow('vWizard');
 }
@@ -480,11 +560,20 @@ function renderDayOptions() {
 }
 /* ─── FIN DEL REGISTRO ─── */
 var _finishing = false;
+function anyRowsTyped() { return W.rows.some(function (r) { return wnum(r.a) > 0 || (r.k === 'meta' && wnum(r.t) > 0); }); }
 function finishSetup() {
+  if (_finishing) return; _finishing = true;
+  try { doFinishSetup(); } catch (e) {
+    console.error('finishSetup', e);
+    FT.toast(W.lang === 'es' ? '⚠️ No se pudo guardar todo. Revisa tus cuentas en la app.' : '⚠️ Not everything could be saved. Check your accounts in the app.');
+    FT.setRaw('ft_onboarding_saldos_done', '1');
+    setTimeout(function () { location.replace('dashboard.html'); }, 1800);
+  }
+}
+function doFinishSetup() {
   var name = (document.getElementById('wName').value || '').trim() || googleUser.name || 'Usuario';
   W.currency = document.getElementById('wCurrency').value;
   var m = METHODS.find(function (x) { return x.id === W.method; }) || METHODS[0];
-  if (_finishing) return; _finishing = true;
   function pct(key) { var p = m.parts.find(function (x) { return x[0] === key; }); return p ? p[1] : 0; }
   var needsPct = pct('needs') || pct('spend');
   var wantsPct = pct('wants');
@@ -492,7 +581,7 @@ function finishSetup() {
 
   var user = {
     name: name, email: W.email || googleUser.email || '', photo: W.avatar || '',
-    income: W.income, currency: W.currency, lang: W.lang, report: W.report,
+    income: W.income, currency: W.currency, numFormat: W.currency === 'COP' ? 'latam' : 'us', lang: W.lang, report: W.report,
     payFreq: W.freq, payDay: W.payDay, payAuto: W.payAuto, payAnchor: W.freq === 'biweekly' ? (W.payAnchor || '') : '',
     // 15-oct-2026: antes guardaba savingsPct:20 fijo (ignorando el metodo
     // que de verdad elegiste en el wizard) y nunca guardaba needsPct/
@@ -505,7 +594,7 @@ function finishSetup() {
     needs: Math.round(W.income * needsPct / 100),
     wants: Math.round(W.income * wantsPct / 100),
     savings: Math.round(W.income * savingsPct / 100),
-    fixedExpenses: [], balancesSkipped: !!W.balSkipped,
+    fixedExpenses: [], balancesSkipped: !anyRowsTyped(),
     setupDone: true, createdAt: new Date().toISOString()
   };
 
@@ -513,15 +602,36 @@ function finishSetup() {
   FT.setRaw('ft_lang', W.lang);
   FT.setRaw('ft_user_setup', '1');
 
-  // Saldos de hoy (solo lo que escribio; vacio = no se crea nada)
+  // Lo que armo en la pantalla 2 (solo filas con monto; vacio = no se crea nada).
+  // Mismas llamadas que el guardado de Saldos iniciales (onboarding.html).
   var hoy = FT.todayISO(), es = W.lang === 'es';
   function rid(p) { return p + Date.now() + '_' + Math.random().toString(36).slice(2, 7); }
-  var chk = FT.numMoney(W.balCheck) || 0, cash = FT.numMoney(W.balCash) || 0, sav = FT.numMoney(W.balSav) || 0;
-  var accts = [];
-  if (chk > 0) accts.push({ id: rid('chk_'), name: es ? 'Cuenta de cheques' : 'Checking account', amount: chk, hogar: false, kind: 'checking', updatedAt: hoy });
-  if (cash > 0) accts.push({ id: rid('chk_'), name: es ? 'Efectivo' : 'Cash', amount: cash, hogar: false, kind: 'cash', updatedAt: hoy });
+  var accts = [], goals = [], invs = [], debts = [], anyRow = false;
+  W.rows.forEach(function (r) {
+    var K = RK[r.k], amt = wnum(r.a), tgt = wnum(r.t);
+    if (!(amt > 0 || (r.k === 'meta' && tgt > 0))) return;
+    anyRow = true;
+    var nm = (r.n || '').trim() || (es ? K.es : K.en);
+    var note = (es ? 'Saldo inicial: ' : 'Starting balance: ') + nm;
+    if (r.k === 'cheques' || r.k === 'cuenta') accts.push({ id: rid('chk_'), name: nm, amount: amt, hogar: false, kind: 'checking', updatedAt: hoy });
+    else if (r.k === 'efectivo') accts.push({ id: rid('chk_'), name: nm, amount: amt, hogar: false, kind: 'cash', updatedAt: hoy });
+    else if (r.k === 'libre') FT.addSavings({ id: rid('onb_'), amount: amt, date: hoy, tipo: 'deposito', note: note, _noAcctMove: true });
+    else if (r.k === 'ahorro') {
+      // Ahorro con nombre: su propio fondo, para que se vea en que estas ahorrando.
+      var funds = FT.savingsFunds(), fid = 'fund_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      funds.push({ id: fid, name: nm, emoji: '💰', meta: 0, rule: null, hist: [], actual: 0 });
+      FT.saveSavingsFunds(funds);
+      FT.addSavings({ id: rid('onb_'), amount: amt, date: hoy, tipo: 'deposito', note: note, fundId: fid, _noAcctMove: true });
+    }
+    else if (r.k === 'emerg') FT.addEmergency({ id: rid('onb_'), amount: amt, date: hoy, tipo: 'deposito', note: note, _noAcctMove: true });
+    else if (r.k === 'meta') goals.push({ id: rid('g_'), name: nm, target: tgt || amt, saved: amt, deadline: '', icon: '🎯', recurring: false, createdAt: new Date().toISOString() });
+    else if (r.k === 'inv') invs.push({ id: rid('i_onb_'), ticker: nm.toUpperCase(), type: 'other', shares: 1, avgPrice: amt, curPrice: amt, amount: amt, platform: '', modo: 'yaLaTenia', fecha: hoy, addedBy: name, addedAt: new Date().toISOString() });
+    else if (r.k === 'deuda') debts.push({ id: Date.now() + Math.floor(Math.random() * 100000), type: 'personal', name: nm, balance: amt, payment: 0, apr: 0, term: 0, original: amt, limit: 0, minPayment: 0, kind: 'needs', abonos: [], paidMonths: {}, owner: 'me', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+  });
   if (accts.length) FT.saveChecking(FT.checking().concat(accts));
-  if (sav > 0) FT.addSavings({ id: rid('onb_'), amount: sav, date: hoy, tipo: 'deposito', note: (es ? 'Saldo inicial: Ahorro libre' : 'Starting balance: Free savings'), _noAcctMove: true });
+  if (goals.length) FT.saveGoals(FT.goals().concat(goals));
+  if (invs.length) FT.saveInvestments((FT.investments('') || []).concat(invs), '');
+  if (debts.length) FT.saveDebts((FT.debts() || []).concat(debts));
   FT.setRaw('ft_onboarding_saldos_done', '1');
 
   document.getElementById('okName').textContent = name;
