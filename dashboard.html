@@ -255,6 +255,33 @@ function hogarCatItems() {
 }
 
 /* ── render ── */
+/* Tarjeta "Empieza aqui" (aprobada por simulacion, dic-2026): solo para quien apenas empieza (pocos movimientos). Cada paso se marca solo; al terminar los 3 principales desaparece, o se cierra con la X. */
+function startState() {
+  var txs = FT.data().transactions || [], hasGasto = txs.some(function (x) { return x.type === 'gasto'; });
+  var hasCheque = (FT.cheques() || []).length > 0 || txs.some(function (x) { return x.type === 'ingreso'; });
+  var scanned = !!localStorage.getItem('ft_start_scan');
+  return { n: txs.length, cheque: hasCheque, gasto: hasGasto, scan: scanned, dismissed: !!localStorage.getItem('ft_start_dismiss') };
+}
+function startCardHTML(es) {
+  var st = startState();
+  if (st.dismissed || st.n >= 5 || (st.cheque && st.gasto && st.scan)) return '';
+  var done = (st.cheque ? 1 : 0) + (st.gasto ? 1 : 0) + (st.scan ? 1 : 0);
+  function row(k, ok, label) {
+    return '<button type="button" class="tap" onclick="startGo(\'' + k + '\')" style="width:100%;display:flex;justify-content:space-between;align-items:center;margin-top:7px;padding:10px 12px;border-radius:12px;border:.5px solid rgba(255,255,255,.28);background:rgba(255,255,255,' + (ok ? '.08' : '.18') + ');color:#fff;font:700 13px var(--ui-font);cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.18)"><span>' + (ok ? '✓ ' : '') + label + '</span><span style="opacity:.8">' + (ok ? '' : '›') + '</span></button>';
+  }
+  return '<div class="ft-card" style="background:linear-gradient(160deg,var(--g-dark),var(--g-main));border:none;color:#fff;box-shadow:0 14px 28px -14px rgba(15,81,50,.7),inset 0 1px 0 rgba(255,255,255,.25)">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:14px;font-weight:900">' + (es ? 'Empieza aquí' : 'Get started') + ' · ' + done + ' ' + (es ? 'de' : 'of') + ' 3</div><button type="button" aria-label="' + (es ? 'Cerrar' : 'Close') + '" onclick="startClose()" style="background:none;border:none;color:#fff;opacity:.7;font-size:16px;cursor:pointer">✕</button></div>' +
+    row('cheque', st.cheque, es ? 'Registrar mi cheque' : 'Log my paycheck') + row('gasto', st.gasto, es ? 'Anotar mi primer gasto' : 'Log my first expense') + row('scan', st.scan, es ? 'Escanear un recibo' : 'Scan a receipt') +
+    '<button type="button" class="tap" onclick="startGo(\'mas\')" style="width:100%;margin-top:7px;padding:8px;border:none;background:none;color:rgba(255,255,255,.75);font:700 12px var(--ui-font);cursor:pointer">' + (es ? 'Opcional: deudas, inversiones y saldos ›' : 'Optional: debts, investments and balances ›') + '</button></div>';
+}
+function startGo(k) {
+  if (k === 'cheque') FT.openCheque();
+  else if (k === 'gasto') FT.openEntry('gasto');
+  else if (k === 'scan') { try { localStorage.setItem('ft_start_scan', '1'); } catch (e) {} FT.go('scanner.html'); }
+  else FT.go('onboarding.html');
+}
+function startClose() { try { localStorage.setItem('ft_start_dismiss', '1'); } catch (e) {} render(); }
+
 function render() {
   var es = FT.lang === 'es';
   var u = FT.user(), t = totals(), L = limits();
@@ -393,6 +420,7 @@ function render() {
 
     (HERO_VIEW === 1 ? '' : emergPersonalCardHTML(es)) +
     '<div class="ft-section">' +
+      startCardHTML(es) +
       '<div class="ft-tabs">' +
         '<button class="ft-tab ' + (TAB === 'resumen' ? 'on' : '') + '" onclick="setTab(\'resumen\')">' + (es ? 'Resumen' : 'Summary') + '</button>' +
         '<button class="ft-tab ' + (TAB === 'metodo' ? 'on' : '') + '" onclick="setTab(\'metodo\')">' + (es ? 'Método' : 'Method') + ' ' + (u.method || '50/30/20') + '</button>' +

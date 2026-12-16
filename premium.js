@@ -1729,6 +1729,7 @@ FT.clearAllData = function () {
     }
     toRemove.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
   } catch (e) {}
+  FT.del('ft_hogar_backups');   // las copias del hogar tambien son datos tuyos y de tu pareja
   // CAUSA RAÍZ del "dato fantasma" (ej. abono viejo a una deuda compartida que
   // reaparece al visitar Hogar): el backend en GAS/Sheets sigue recordando la
   // conexión de hogar aunque aquí se borre todo — Hogar pregunta a GAS "¿sigo
@@ -3519,7 +3520,7 @@ function openPicker(o) {
     html: '<div style="display:grid;grid-template-columns:1fr 1fr;gap:9px">' +
       items.map(function (it, i) {
         var sp = it.k ? 'grid-column:span 2;' : '', st = it.k === 'h' ? 'border-color:var(--g-main);background:var(--g-light);' : it.k === 'p' ? 'border-color:var(--blue);background:var(--sky-bg);' : it.k === 'c' ? 'border:1px solid var(--hair);background:var(--sunk);flex-direction:row;justify-content:center;padding:12px 8px;' : 'border:1px solid var(--hair);background:var(--sunk);';
-        return '<button class="tap" data-i="' + i + '" style="' + sp + 'display:flex;flex-direction:column;align-items:center;gap:5px;padding:15px 8px;border-radius:13px;border:1px solid var(--hair);' + st + 'cursor:pointer;font-family:var(--ui-font);font-size:12px;font-weight:800;color:var(--ink)"><span style="font-size:21px">' + it.e + '</span>' + it.l + (it.k === 'h' ? tagH : it.k === 'p' ? tagP : '') + '</button>';
+        return '<button class="tap" data-i="' + i + '" style="' + sp + 'display:flex;flex-direction:column;align-items:center;gap:5px;padding:15px 8px;border-radius:13px;border:1px solid var(--hair);' + st + 'cursor:pointer;font-family:var(--ui-font);font-size:12px;font-weight:800;color:var(--ink)"><span class="ft-picker-ic" style="font-size:21px">' + (FT.lineIcon('t:' + it.t) || it.e) + '</span>' + it.l + (it.k === 'h' ? tagH : it.k === 'p' ? tagP : '') + '</button>';
       }).join('') + '</div>'
   });
   ov.setAttribute('data-picker', '1');
@@ -3586,6 +3587,48 @@ function renderAcctStatus(body, getAmount, onMoved) {
   }
 }
 
+/** Captura rapida (aprobada por simulacion, dic-2026): monto primero y con foco, categoria como botones, y fecha/cuenta plegadas en "Mas opciones". Solo reordena y esconde campos: los ids y la logica de guardado no cambian. */
+FT._quickEntryLayout = function (body, es) {
+  try {
+    var amt = body.querySelector('#eAmt'), desc = body.querySelector('#eDesc');
+    var amtF = amt && amt.closest('.ft-field'), descF = desc && desc.closest('.ft-field');
+    if (amtF && descF && descF.parentNode === amtF.parentNode) {
+      amtF.parentNode.insertBefore(amtF, descF.parentNode.firstChild);
+      amt.style.cssText = 'font-family:var(--round-font);font-weight:900;font-size:30px;text-align:center;padding:12px;background:#fff;border:1.5px solid var(--g-main);';
+      setTimeout(function () { try { amt.focus(); } catch (e) {} }, 60);
+    }
+    var cat = body.querySelector('#eCat'), catF = cat && cat.closest('.ft-field');
+    if (cat && catF) {
+      var main = ['Supermercado', 'Restaurantes', 'Gasolina', 'Salud', 'Otros'], opts = Array.prototype.slice.call(cat.options);
+      var chips = document.createElement('div'); chips.className = 'ft-chips'; chips.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px';
+      var all = [];
+      main.forEach(function (n) { var o = opts.find(function (x) { return x.textContent.indexOf(n) >= 0; }); if (o) all.push(o); });
+      var mk = function (txt, on) { var b = document.createElement('button'); b.type = 'button'; b.className = 'tap'; b.textContent = txt; b.style.cssText = 'padding:7px 12px;border-radius:99px;border:.5px solid var(--hair2);background:' + (on ? 'var(--g-light)' : '#fff') + ';color:' + (on ? 'var(--g-dark)' : 'var(--ink)') + ';font:800 12px var(--ui-font);box-shadow:0 2px 6px -3px rgba(20,20,30,.25);cursor:pointer'; return b; };
+      var btns = all.map(function (o) { var b = mk(o.textContent, o.value === cat.value); b.onclick = function () { cat.value = o.value; btns.forEach(function (x) { x.style.background = '#fff'; x.style.color = 'var(--ink)'; }); b.style.background = 'var(--g-light)'; b.style.color = 'var(--g-dark)'; catF.style.display = 'none'; }; chips.appendChild(b); return b; });
+      cat.addEventListener('change', function () { btns.forEach(function (b, i) { var on = all[i].value === cat.value; b.style.background = on ? 'var(--g-light)' : '#fff'; b.style.color = on ? 'var(--g-dark)' : 'var(--ink)'; }); });
+      var more = mk((es ? 'Más…' : 'More…'), false); more.onclick = function () { catF.style.display = ''; more.style.display = 'none'; };
+      chips.appendChild(more);
+      var lab = document.createElement('label'); lab.textContent = es ? 'Categoría' : 'Category'; lab.style.cssText = 'display:block;font-size:11px;font-weight:800;color:var(--text3);margin:2px 0 6px';
+      var wrap = document.createElement('div'); wrap.appendChild(lab); wrap.appendChild(chips);
+      catF.parentNode.insertBefore(wrap, catF); catF.style.display = 'none';
+      if (btns[0] && cat.value === all[0].value) { /* ya marcada */ } else { btns.forEach(function (b, i) { if (all[i].value === cat.value) { b.style.background = 'var(--g-light)'; b.style.color = 'var(--g-dark)'; } }); }
+    }
+    var dateF = body.querySelector('#eDate') && body.querySelector('#eDate').closest('.ft-field');
+    if (dateF) {
+      var moreBox = document.createElement('div'); moreBox.id = 'eMore'; moreBox.style.display = 'none';
+      var link = document.createElement('button'); link.type = 'button'; link.className = 'tap'; link.style.cssText = 'display:block;margin:2px auto 10px;background:none;border:none;color:var(--g-main);font:800 12px var(--ui-font);cursor:pointer';
+      var acctSel = body.querySelector('#eAcctPers') || body.querySelector('#eAcctIn');
+      var acctTxt = function () { var o = acctSel && acctSel.value ? acctSel.options[acctSel.selectedIndex].textContent.replace(/\s*\(.*$/, '') : ''; return o ? ' · ' + o : ''; };
+      var setLink = function (open) { link.textContent = (es ? 'Hoy' : 'Today') + acctTxt() + ' · ' + (es ? 'cambiar fecha o cuenta ' : 'change date or account ') + (open ? '▴' : '▾'); };
+      setLink(false);
+      link.onclick = function () { var open = moreBox.style.display === 'none'; moreBox.style.display = open ? '' : 'none'; setLink(open); };
+      if (acctSel) acctSel.addEventListener('change', function () { setLink(moreBox.style.display !== 'none'); });
+      dateF.parentNode.insertBefore(link, dateF); dateF.parentNode.insertBefore(moreBox, dateF); moreBox.appendChild(dateF);
+      ['#eAcctPersWrap'].forEach(function (q) { var n = body.querySelector(q); if (n) moreBox.appendChild(n); });
+      var aIn = body.querySelector('#eAcctIn'); if (aIn && aIn.closest('.ft-field')) moreBox.appendChild(aIn.closest('.ft-field'));
+    }
+  } catch (e) {}
+};
 function openEntry(type, preset) {
   var es = FT.lang === 'es';
   var isServ = type === 'servicio';
@@ -3663,7 +3706,7 @@ function openEntry(type, preset) {
   var ov = FT.modal({
     title: (es ? 'Nuevo: ' : 'New: ') + titles[type],
     html:
-      '<div class="ft-field"><label>' + (es ? 'Descripción' : 'Description') + '</label><input id="eDesc" placeholder="' + (es ? 'Ej. Soriana' : 'e.g. Store') + '"></div>' +
+      '<div class="ft-field" id="eDescWrap"><label>' + (es ? 'Nota (opcional)' : 'Note (optional)') + '</label><input id="eDesc" placeholder="' + (es ? 'Ej. Soriana' : 'e.g. Store') + '"></div>' +
       '<div class="ft-field"><label>' + (es ? 'Monto' : 'Amount') + '</label><input id="eAmt" inputmode="decimal" placeholder="$0"></div>' +
       '<div class="ft-field"><label>' + (es ? 'Fecha' : 'Date') + '</label><input id="eDate" type="date" value="' + FT.todayISO() + '"></div>' +
       extra,
@@ -3714,6 +3757,7 @@ function openEntry(type, preset) {
         persSel.addEventListener('change', updAcctStatus);
         if (h) { h.addEventListener('click', updAcctStatus); p.addEventListener('click', updAcctStatus); }
       }
+      FT._quickEntryLayout(body, es);
       function sel(on, off) {
         on.style.borderColor = 'var(--g-main)'; on.style.background = 'var(--g-light)'; on.style.color = 'var(--g-dark)';
         off.style.borderColor = 'var(--hair)'; off.style.background = 'var(--sunk)'; off.style.color = 'var(--text2)';
@@ -3741,7 +3785,8 @@ function openEntry(type, preset) {
           : (realType === 'gasto' && !state.hogar && body.querySelector('#eAcctPers') ? (body.querySelector('#eAcctPers').value || undefined)
             : (realType === 'ingreso' && body.querySelector('#eAcctIn') ? (body.querySelector('#eAcctIn').value || undefined) : undefined))
       };
-      if (!o.desc || !FT.numMoney(o.amount) || !o.date) { FT.toast(FT.lang === 'es' ? 'Completa descripción, monto y fecha' : 'Fill description, amount and date'); return true; }
+      if (!o.desc) o.desc = (o.cat ? String(o.cat).replace(/^[^A-Za-z\u00C0-\u017F]+/, '').trim() : '') || titles[type] || '';   // nota opcional: si no escribes, queda la categoria o el tipo
+      if (!o.desc || !FT.numMoney(o.amount) || !o.date) { FT.toast(!FT.numMoney(o.amount) ? (FT.lang === 'es' ? 'Escribe el monto' : 'Enter the amount') : (FT.lang === 'es' ? 'Revisa la fecha' : 'Check the date')); return true; }
 
       // Aporte al hogar: se anota como aporte del hogar, sin tocar el presupuesto personal.
       if (realType === 'ingreso' && state.incomeHogar) {
@@ -4986,6 +5031,29 @@ button{font-family:var(--ui-font);}
 .ft-mv .amt.in{color:var(--g-main);}.ft-mv .amt.out{color:var(--ink);}
 .ft-empty{text-align:center;color:var(--text3);font-size:12.5px;padding:22px 10px;}
 
+/* PASO VISUAL (aprobado por simulacion, dic-2026): profundidad en botones, chips, pestanas, tarjetas, hojas y campos. Encabezado, colores y fuentes no cambian. */
+:root{--glass:rgba(255,255,255,.72);--glass-line:rgba(255,255,255,.9);--hair2:rgba(60,60,67,.12);}
+.ft-card{border:.5px solid var(--hair2);border-radius:22px;box-shadow:0 1px 2px rgba(20,20,30,.04),0 12px 28px -14px rgba(20,20,30,.16);}
+.ft-tabs{background:rgba(118,118,128,.12);border-radius:12px;gap:2px;padding:3px;}
+.ft-tab{border-radius:9px;}
+.ft-tab.on{background:#fff;color:var(--ink);box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04);}
+.d-split button.c,.ft-split .chip{background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);border:.5px solid var(--hair2);box-shadow:0 4px 12px -6px rgba(20,20,30,.18),inset 0 1px 0 var(--glass-line);}
+.ft-btn-primary{box-shadow:0 10px 22px -10px rgba(15,81,50,.6),inset 0 1px 0 rgba(255,255,255,.28);}
+.ft-btn-ghost{background:rgba(118,118,128,.1);border:none;}
+.ft-overlay{background:rgba(15,17,24,.28);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}
+.ft-sheet-box,.ft-modal-box{background:rgba(255,255,255,.86);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);border-top:.5px solid var(--glass-line);box-shadow:0 -10px 40px -12px rgba(17,19,24,.25);}
+.ft-sheet-box{border-radius:28px 28px 0 0;}
+.ft-sheet-grab{width:36px;height:5px;background:rgba(60,60,67,.3);}
+.ft-modal-head,.ft-sheet-box>.ft-modal-head{border-bottom:.5px solid var(--hair2);}
+.ft-field input,.ft-field select,.ft-field textarea{background:rgba(118,118,128,.1);border:1.5px solid transparent;border-radius:12px;}
+.ft-field input:focus,.ft-field select:focus,.ft-field textarea:focus{background:#fff;border-color:var(--g-main);box-shadow:0 0 0 4px rgba(26,122,74,.12);}
+.ft-more-item .ic{width:54px;height:54px;border-radius:17px;background:linear-gradient(180deg,#fff,var(--sunk));border:.5px solid var(--hair2);box-shadow:0 6px 14px -8px rgba(20,20,30,.28),inset 0 1px 0 #fff;color:var(--ink);}
+.ft-more-item .ic svg,.ft-ico svg{width:25px;height:25px;display:block;}
+.ft-more-item span{color:#3C3C43;font-weight:600;}
+.ft-picker-ic{display:grid;place-items:center;height:26px;}.ft-picker-ic svg{width:26px;height:26px;display:block;}
+.ft-toast{background:rgba(28,28,30,.82);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);}
+.ft-fab{box-shadow:0 10px 24px -8px rgba(15,81,50,.5),inset 0 1px 0 rgba(255,255,255,.3);}
+
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
 @media (min-width:520px){body{padding:0;}}
 `;
@@ -5451,6 +5519,38 @@ FT.back = function (fallback) {
 /* ─────────────────────────────────────────────────────────────────────────
    14 · SHELL — header + menú inferior + hoja "Más"
    ───────────────────────────────────────────────────────────────────────── */
+// Iconos de linea (menu Mas y hoja del +). FT.lineIcon(clave) devuelve el SVG o '' (entonces se usa el emoji).
+var LINE_ATTR = 'fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"';
+function lineSvg(b) { return '<svg viewBox="0 0 24 24" ' + LINE_ATTR + ' aria-hidden="true">' + b + '</svg>'; }
+var LINE_ICONS = {
+  'hogar.html': lineSvg('<circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14c2.7.1 4.5 2 4.5 4.8"/>'),
+  'analisis.html': lineSvg('<path d="M4 20V11M10 20V5M16 20v-7M22 20H2"/>'),
+  'ahorro.html': lineSvg('<path d="M12 3v18"/><path d="M16.5 7.5C16 6 14.5 5 12 5S8 6.2 8 8s1.5 2.5 4 3 4 1.2 4 3-1.5 3-4 3-4.2-1-4.5-2.5"/>'),
+  'emergencia.html': lineSvg('<path d="M12 3l7 3v5.5c0 4.3-3 7.7-7 9.5-4-1.8-7-5.2-7-9.5V6z"/>'),
+  'inversiones.html': lineSvg('<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'),
+  'metas.html': lineSvg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>'),
+  'deudas.html': lineSvg('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h3"/>'),
+  'suscripciones.html': lineSvg('<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8"/><path d="M20 4v4h-4"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 16"/><path d="M4 20v-4h4"/>'),
+  'servicios.html': lineSvg('<path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/>'),
+  'recurrentes.html': lineSvg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M9 15.5l2 2 4-4"/>'),
+  'scanner.html': lineSvg('<path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>'),
+  'importar.html': lineSvg('<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14"/>'),
+  'reporte.html': lineSvg('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>'),
+  'scanner.html#chat': lineSvg('<path d="M20 14a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/>'),
+  'perfil.html': lineSvg('<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6"/>'),
+  'config.html': lineSvg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'),
+  'onboarding.html': lineSvg('<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8 7h8"/><circle cx="9" cy="12" r=".6" fill="currentColor"/><circle cx="12" cy="12" r=".6" fill="currentColor"/><circle cx="15" cy="12" r=".6" fill="currentColor"/><circle cx="9" cy="16" r=".6" fill="currentColor"/><circle cx="12" cy="16" r=".6" fill="currentColor"/><circle cx="15" cy="16" r=".6" fill="currentColor"/>'),
+  't:cheque': lineSvg('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),
+  't:gasto': lineSvg('<path d="M7 17L17 7M9 7h8v8"/>'),
+  't:ingreso': lineSvg('<path d="M17 7L7 17M15 17H7V9"/>')
+};
+LINE_ICONS['t:ahorro'] = LINE_ICONS['ahorro.html'];
+LINE_ICONS['t:inversion'] = LINE_ICONS['inversiones.html'];
+LINE_ICONS['t:suscripcion'] = LINE_ICONS['suscripciones.html'];
+LINE_ICONS['t:servicio'] = LINE_ICONS['servicios.html'];
+LINE_ICONS['t:emerg-hogar'] = LINE_ICONS['t:emerg-personal'] = LINE_ICONS['emergencia.html'];
+FT.lineIcon = function (key) { return LINE_ICONS[key] || ''; };
+
 var MORE_GROUPS = [
   { key: 'more_group_review', items: [['household', 'hogar.html', '👥'], ['l_analisis', 'analisis.html', '📈']] },
   { key: 'money_group_your', items: [['l_ahorro', 'ahorro.html', '💵'], ['l_emergencia', 'emergencia.html', '🛡️'], ['l_inversiones', 'inversiones.html', '🏦'], ['l_metas', 'metas.html', '🎯']] },
@@ -5467,7 +5567,7 @@ FT.openMore = function () {
     if (!items.length) return '';
     return '<div class="ft-more-group"><h5>' + FT.t(g.key) + '</h5><div class="ft-more-grid">' +
       items.map(function (it) {
-        return '<a class="ft-more-item tap" href="' + it[1] + '"><span class="ic">' + it[2] + '</span><span>' + FT.t(it[0]) + '</span></a>';
+        return '<a class="ft-more-item tap" href="' + it[1] + '"><span class="ic">' + (FT.lineIcon(it[1].toLowerCase()) || it[2]) + '</span><span>' + FT.t(it[0]) + '</span></a>';
       }).join('') + '</div></div>';
   }).join('') +
   '<button class="ft-btn ft-btn-ghost tap" id="ft-logout-btn" style="margin-top:4px">🚪 ' + FT.t('logout') + '</button>';
@@ -6682,6 +6782,141 @@ FT.buildHogarContext = function () {
    17 · BOOT
    ───────────────────────────────────────────────────────────────────────── */
 FT.lang = (function () { try { return sessionStorage.getItem(K.lang) || localStorage.getItem(K.lang) || 'es'; } catch (e) { return 'es'; } })();
+
+/* ─────────────────────────────────────────────────────────────────────────
+   COPIAS DEL HOGAR (dic-2026, a petición de Ramón)
+   Al salir de un hogar (o cuando tu pareja sale) se puede guardar una copia
+   en ESTE teléfono para consultarla, descargarla o restaurarla. El aviso de
+   "tu pareja salió" depende de que el servidor (Apps Script) responda
+   closed:true en checkPartner; mientras no lo haga, esa parte no se dispara.
+   ───────────────────────────────────────────────────────────────────────── */
+var HB_KEY = 'ft_hogar_backups';
+FT.hogarBackups = function () { var a = FT.get(HB_KEY, []); return Array.isArray(a) ? a : []; };
+FT.hogarBackupMake = function (reason) {
+  try {
+    var h = FT.hogar(), d = FT.data(), pp = null;
+    try { pp = FT.partnerProfile(); } catch (e) {}
+    var mine = (d.transactions || []).filter(function (t) { return t && t.hogar === true; });
+    var theirs = [];
+    try { theirs = ((pp && pp.data && pp.data.transactions) || []).filter(function (t) { return t && t.hogar === true && !FT.isPending(t); }); } catch (e) {}
+    var snap = {
+      id: 'hb_' + Date.now(), createdAt: new Date().toISOString(), reason: reason || 'left',
+      partnerName: h.partnerName || '', partnerEmail: h.partnerEmail || '', mode: h.mode || '',
+      accounts: FT.checking().filter(function (a) { return a && a.hogar; }),
+      fondos: FT.get(K.hogarFondos, null), inv: FT.get(K.hogarInv, []),
+      txs: mine, partnerTxs: theirs
+    };
+    var all = FT.hogarBackups(); all.unshift(snap); all = all.slice(0, 5);
+    localStorage.setItem(HB_KEY, JSON.stringify(all));
+    return snap;
+  } catch (e) { return null; }
+};
+FT.hogarBackupDelete = function (id) { FT.set(HB_KEY, FT.hogarBackups().filter(function (b) { return b.id !== id; })); };
+/** Deja este lado como "sin hogar" (borra la caché de la pareja). No avisa al servidor. */
+FT.hogarLocalLeave = function () {
+  var hogar = FT.hogar();
+  if (hogar.partnerEmail) FT.del('profile_' + hogar.partnerEmail.replace(/[^a-z0-9]/gi, '_'));
+  FT.del(K.profileB);
+  FT.saveHogar({ connected: false, pendingInvite: false, manuallyLeft: true });
+};
+FT.hogarBackupDownload = function (id) {
+  var b = FT.hogarBackups().find(function (x) { return x.id === id; });
+  if (!b) return;
+  try {
+    var blob = new Blob([JSON.stringify(b, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'hogar-' + String(b.createdAt).slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 4000);
+  } catch (e) { FT.toast(FT.lang === 'es' ? 'No se pudo descargar' : 'Could not download'); }
+};
+function _hbSummary(b) {
+  var es = FT.lang === 'es', SP = { gasto: 1, suscripcion: 1, hipoteca: 1, servicio: 1 };
+  var sum = function (arr) { return (arr || []).reduce(function (s, t) { return s + (SP[t.type] ? (parseFloat(t.amount) || 0) : 0); }, 0); };
+  var accts = (b.accounts || []).map(function (a) { return '<div style="display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0"><span>🏠 ' + _escH(a.name || '') + '</span><b>' + FT.money(parseFloat(a.amount) || 0, { cents: true }) + '</b></div>'; }).join('');
+  return '<div class="ft-card" style="margin:0 0 10px;font-size:12.5px;line-height:1.7">' +
+    '<div style="color:var(--text3);font-size:11px">' + FT.date(String(b.createdAt).slice(0, 10)) + (b.partnerName ? ' · ' + _escH(b.partnerName) : '') + '</div>' +
+    '<div>' + (es ? 'Movimientos del hogar: ' : 'Household entries: ') + '<b>' + ((b.txs || []).length + (b.partnerTxs || []).length) + '</b></div>' +
+    '<div>' + (es ? 'Gastado en total (los dos): ' : 'Total spent (both): ') + '<b>' + FT.money(sum(b.txs) + sum(b.partnerTxs), { cents: true }) + '</b></div>' +
+    (accts ? '<div style="margin-top:6px;font-weight:800;font-size:11px;color:var(--text3);text-transform:uppercase">' + (es ? 'Cuentas conjuntas' : 'Joint accounts') + '</div>' + accts : '') + '</div>';
+}
+/** Pone de vuelta en ESTE teléfono lo compartido de la copia (cuentas, movimientos, fondos). No reconecta con nadie: para volver a compartir hay que invitar de nuevo. */
+FT.hogarBackupRestore = function (id) {
+  var b = FT.hogarBackups().find(function (x) { return x.id === id; });
+  if (!b) return false;
+  var d = FT.data(), haveTx = {};
+  d.transactions.forEach(function (t) { haveTx[String(t.id)] = 1; });
+  (b.txs || []).forEach(function (t) { if (!haveTx[String(t.id)]) d.transactions.push(t); });
+  FT.set(K.data, d);
+  var acc = FT.checking(), haveAcc = {};
+  acc.forEach(function (a) { haveAcc[String(a.id)] = 1; });
+  (b.accounts || []).forEach(function (a) { if (!haveAcc[String(a.id)]) acc.push(a); });
+  FT.set(K.checking, acc);
+  if (b.fondos != null) { var cur = FT.get(K.hogarFondos, null); if (cur == null) FT.set(K.hogarFondos, b.fondos); }
+  if (Array.isArray(b.inv) && b.inv.length) FT.set(K.hogarInv, _mergeById(FT.get(K.hogarInv, []), b.inv));
+  FT._changed();
+  return true;
+};
+FT.openHogarBackups = function () {
+  var es = FT.lang === 'es', list = FT.hogarBackups();
+  var html = list.length ? list.map(function (b) {
+    return '<div data-hb="' + b.id + '">' + _hbSummary(b) +
+      '<div style="display:flex;gap:6px;margin:-2px 0 14px;flex-wrap:wrap">' +
+      '<button class="ft-btn ft-btn-primary tap" data-hb-act="restore" style="flex:1;margin:0;min-width:110px">' + (es ? 'Restaurar' : 'Restore') + '</button>' +
+      '<button class="ft-btn ft-btn-ghost tap" data-hb-act="dl" style="flex:1;margin:0;min-width:110px">' + (es ? 'Descargar' : 'Download') + '</button>' +
+      '<button class="ft-btn ft-btn-ghost tap" data-hb-act="del" style="flex:0 0 auto;margin:0;color:var(--red)">🗑</button></div></div>';
+  }).join('') + '<p style="font-size:11px;color:var(--text3)">' + (es ? 'Restaurar vuelve a poner en este teléfono las cuentas, movimientos y fondos del hogar. Para volver a compartir con tu pareja, invítala de nuevo desde Hogar.' : 'Restore puts the household accounts, entries and funds back on this phone. To share with your partner again, invite them from Household.') + '</p>'
+    : '<p style="font-size:13px;color:var(--text3);text-align:center;padding:18px 6px">' + (es ? 'No hay copias guardadas.' : 'No saved copies.') + '</p>';
+  var ov = FT.sheet({ title: es ? 'Copias del hogar' : 'Household copies', html: html });
+  ov.querySelectorAll('[data-hb-act]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var id = btn.closest('[data-hb]').getAttribute('data-hb'), act = btn.getAttribute('data-hb-act');
+      if (act === 'dl') { FT.hogarBackupDownload(id); return; }
+      FT.closeTop();   // primero se cierra esta hoja; la confirmacion se abre despues (si no, closeTop cerraria la confirmacion)
+      if (act === 'del') {
+        FT.confirm(es ? '¿Borrar esta copia? No se puede deshacer.' : 'Delete this copy? This cannot be undone.', { okLabel: es ? 'Borrar' : 'Delete' }).then(function (ok) { if (ok) { FT.hogarBackupDelete(id); FT.toast(es ? 'Copia borrada' : 'Copy deleted'); document.dispatchEvent(new CustomEvent('ft:datachanged')); } });
+        return;
+      }
+      FT.confirm(es ? 'Se vuelven a poner aquí las cuentas, movimientos y fondos compartidos de esta copia (lo que ya tengas no se duplica). OJO: los saldos son los de la fecha de la copia. ¿Continuar?' : 'The shared accounts, entries and funds from this copy come back here (nothing is duplicated). NOTE: balances are those from the date of the copy. Continue?', { okLabel: es ? 'Restaurar' : 'Restore' }).then(function (ok) {
+        if (!ok) return;
+        FT.hogarBackupRestore(id);
+        FT.toast(es ? '✓ Hogar restaurado en este teléfono. Invita de nuevo a tu pareja para compartir.' : '✓ Household restored on this phone. Invite your partner again to share.');
+        document.dispatchEvent(new CustomEvent('ft:datachanged'));
+      });
+    });
+  });
+};
+/** Tu pareja salió: aviso al abrir cualquier pantalla (una vez por sesión y como máximo cada 2 min). Requiere que el servidor responda closed:true. */
+FT.hogarClosedCheck = function () {
+  try {
+    var h = FT.hogar(), u = FT.user();
+    if (!h.connected || h.manuallyLeft || !h.partnerEmail || !u || !u.email || FT._hcBusy) return;
+    var last = parseInt(sessionStorage.getItem('ft_hc_ts') || '0', 10);
+    if (Date.now() - last < 120000) return;
+    sessionStorage.setItem('ft_hc_ts', String(Date.now()));
+    FT._hcBusy = true;
+    FT.checkPartner(u.email).then(function (data) {
+      FT._hcBusy = false;
+      if (!data || data.closed !== true) return;
+      var es = FT.lang === 'es', who = h.partnerName || (es ? 'Tu pareja' : 'Your partner');
+      var done = function (save) {
+        if (save) { var s = FT.hogarBackupMake('partner-left'); if (!s) { FT.toast(es ? 'No se pudo guardar la copia (poco espacio). Intenta de nuevo o continúa sin copia.' : 'Could not save the copy (low storage). Try again or continue without one.'); return false; } FT.toast(es ? '💾 Copia guardada en este teléfono' : '💾 Copy saved on this phone'); }
+        FT.hogarLocalLeave();
+        FT.gas('ackClosed', { email: u.email }).catch(function () {});
+        document.dispatchEvent(new CustomEvent('ft:datachanged'));
+      };
+      FT.sheet({
+        title: es ? '🏠 El hogar se cerró' : '🏠 The household was closed',
+        html: '<p style="font-size:13.5px;color:var(--text2);line-height:1.55;margin:2px 0 4px">' + _escH(who) + (es ? ' salió del hogar, así que ya no hay hogar compartido. Puedes guardar una copia de lo compartido en este teléfono antes de continuar. Lo mejor es platicarlo con tu pareja: pueden restaurar la copia e invitarse de nuevo, o empezar un hogar nuevo.' : ' left the household, so there is no shared household anymore. You can save a copy of what was shared on this phone first. It is best to talk it over: you can restore the copy and invite each other again, or start a new household.') + '</p>',
+        actions: [
+          { label: es ? '💾 Guardar copia' : '💾 Save a copy', primary: true, onClick: function () { done(true); } },
+          { label: es ? 'Continuar sin copia' : 'Continue without a copy', onClick: function () { done(false); } }
+        ]
+      });
+    }).catch(function () { FT._hcBusy = false; });
+  } catch (e) { FT._hcBusy = false; }
+};
+document.addEventListener('ft:ready', function () { try { FT.hogarClosedCheck(); } catch (e) {} });
 
 FT.boot = function () {
   var isPublic = document.documentElement.hasAttribute('data-ft-public');
