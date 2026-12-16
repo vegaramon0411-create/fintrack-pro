@@ -6918,6 +6918,216 @@ FT.hogarClosedCheck = function () {
 };
 document.addEventListener('ft:ready', function () { try { FT.hogarClosedCheck(); } catch (e) {} });
 
+/* ────────────────────────────────────────────────────
+   SALDOS CON UNA CAPTURA (dic-2026, a petición de Ramón)
+   La persona sube una captura (o foto) de la app de su banco y la app lee el
+   nombre y el saldo de cada cuenta. NUNCA guarda solo: muestra lo que entendió,
+   la persona corrige y confirma. La imagen no se guarda en FinTrack: se reduce,
+   se manda a /api/scan para leer los saldos y se descarta.
+   FT.balanceCapture(onDone): onDone([{ t:'cuenta|ahorro|tarjeta|inversion|efectivo', n, a }]).
+   ──────────────────────────────────────────────────── */
+var BC_DAILY_MAX = 5; // tope por dia en este telefono (el control real de gasto de la IA sigue pendiente)
+var BC_TYPES = {
+  cuenta:    { ic: '🏦', es: 'Cuenta de banco', en: 'Bank account' },
+  ahorro:    { ic: '💰', es: 'Ahorro', en: 'Savings' },
+  tarjeta:   { ic: '💳', es: 'Tarjeta o deuda', en: 'Card or debt' },
+  inversion: { ic: '📈', es: 'Inversión', en: 'Investment' },
+  efectivo:  { ic: '💵', es: 'Efectivo', en: 'Cash' }
+};
+FT._bcCss = function () {
+  if (document.getElementById('ft-bc-css')) return;
+  var st = document.createElement('style'); st.id = 'ft-bc-css';
+  st.textContent =
+    '.bc-demo{background:linear-gradient(160deg,#EAF5EF,#F6FAF8);border:1px solid var(--hair);border-radius:18px;padding:14px 12px 12px;margin-bottom:12px;box-shadow:0 12px 24px -16px rgba(15,81,50,.45),0 1px 0 rgba(255,255,255,.8) inset;display:flex;gap:14px;align-items:center}' +
+    '.bc-phone{position:relative;flex:none;width:88px;height:150px;border-radius:16px;background:#fff;border:3px solid #26332C;box-shadow:0 10px 18px -10px rgba(0,0,0,.45);overflow:hidden}' +
+    '.bc-side{position:absolute;right:-6px;top:38px;width:4px;height:26px;border-radius:3px;background:#26332C;z-index:3;animation:bcSide 7s infinite}' +
+    '.bc-hd{height:14px;background:var(--g-main,#1A7A4A);margin-bottom:8px}' +
+    '.bc-acc{display:flex;justify-content:space-between;align-items:center;margin:0 8px 7px;padding:6px 7px;border-radius:8px;background:#F3F6F4}' +
+    '.bc-acc i{display:block;width:30px;height:5px;border-radius:3px;background:#C9D3CD}' +
+    '.bc-acc b{display:block;width:22px;height:6px;border-radius:3px;background:var(--g-main,#1A7A4A)}' +
+    '.bc-flash{position:absolute;inset:0;background:#fff;opacity:0;animation:bcFlash 7s infinite;z-index:2}' +
+    '.bc-thumb{position:absolute;left:5px;bottom:5px;width:26px;height:44px;border-radius:5px;border:2px solid #fff;background:linear-gradient(#EAF5EF,#fff);box-shadow:0 4px 10px rgba(0,0,0,.35);opacity:0;transform-origin:left bottom;animation:bcThumb 7s infinite;z-index:3}' +
+    '.bc-caps{position:relative;flex:1;min-height:110px}' +
+    '.bc-caps div{position:absolute;left:0;right:0;top:0;opacity:0;font-size:13px;line-height:1.4;color:var(--text2,#4B5A52)}' +
+    '.bc-caps b{display:block;color:var(--g-dark,#0F5132);font-size:14px;margin-bottom:2px}' +
+    '.bc-caps .c1{animation:bcCap1 7s infinite}.bc-caps .c2{animation:bcCap2 7s infinite}.bc-caps .c3{animation:bcCap3 7s infinite}' +
+    '@keyframes bcCap1{0%{opacity:0;transform:translateY(4px)}4%,30%{opacity:1;transform:none}34%,100%{opacity:0}}' +
+    '@keyframes bcCap2{0%,33%{opacity:0;transform:translateY(4px)}38%,63%{opacity:1;transform:none}67%,100%{opacity:0}}' +
+    '@keyframes bcCap3{0%,66%{opacity:0;transform:translateY(4px)}71%,96%{opacity:1;transform:none}100%{opacity:0}}' +
+    '@keyframes bcSide{0%,36%{background:#26332C;transform:none}40%,48%{background:var(--g-main,#1A7A4A);transform:translateX(-2px) scaleX(1.5)}52%,100%{background:#26332C;transform:none}}' +
+    '@keyframes bcFlash{0%,44%{opacity:0}46%{opacity:.95}54%,100%{opacity:0}}' +
+    '@keyframes bcThumb{0%,50%{opacity:0;transform:scale(2.6) translate(30%,-60%)}56%{opacity:1;transform:scale(1)}84%{opacity:1;transform:scale(1)}92%,100%{opacity:0;transform:scale(1)}}' +
+    '.bc-card{border-radius:14px;padding:11px 12px;margin-bottom:10px;font-size:12.5px;line-height:1.45}' +
+    '.bc-priv{background:var(--g-light,#E6F4EC);color:var(--g-dark,#0F5132);border:1px solid rgba(26,122,74,.2)}' +
+    '.bc-tip{background:#FFF7E0;border:1px solid #F1E2A8;color:#6B5710}' +
+    '.bc-card b{font-weight:800}' +
+    '.bc-ex{display:flex;align-items:center;gap:8px;margin-top:8px;background:rgba(255,255,255,.75);border-radius:10px;padding:7px 10px;font-weight:700;font-size:12px}' +
+    '.bc-ex .bl{filter:blur(4px);color:#6B5710}.bc-ex b:last-child{margin-left:auto}' +
+    '.bc-row{background:var(--surface,#fff);border:1px solid var(--hair);border-radius:14px;padding:9px 10px;margin-bottom:8px;box-shadow:0 8px 16px -12px rgba(15,81,50,.4)}' +
+    '.bc-row .t{display:flex;gap:8px;align-items:center;margin-bottom:6px}' +
+    '.bc-row select{flex:1;min-width:0;border:1.5px solid var(--hair);background:var(--sunk,#f3f6f4);border-radius:10px;padding:8px;font-size:13px;font-weight:700;font-family:inherit}' +
+    '.bc-row .x{border:0;background:var(--sunk,#eef1f2);width:26px;height:26px;border-radius:50%;font-weight:800;color:var(--text3,#8a968f)}' +
+    '.bc-row .f{display:flex;gap:8px}' +
+    '.bc-row input{min-width:0;border:1.5px solid var(--hair);background:var(--sunk,#f3f6f4);border-radius:10px;padding:10px;font-size:14px;font-weight:700;font-family:inherit;outline:none}' +
+    '.bc-row input.n{flex:1}.bc-row input.a{flex:0 0 40%;text-align:right}' +
+    '.bc-load{text-align:center;padding:26px 8px;font-weight:700;color:var(--g-dark,#0F5132)}' +
+    '.bc-spin{width:34px;height:34px;border-radius:50%;border:4px solid var(--g-light,#E6F4EC);border-top-color:var(--g-main,#1A7A4A);margin:0 auto 12px;animation:bcSpin .9s linear infinite}' +
+    '@keyframes bcSpin{to{transform:rotate(360deg)}}' +
+    '@media (prefers-reduced-motion:reduce){.bc-side,.bc-flash,.bc-thumb,.bc-caps div,.bc-spin{animation:none}.bc-caps{min-height:0}.bc-caps div{position:static;opacity:1;margin-bottom:6px}.bc-thumb{opacity:1}}';
+  document.head.appendChild(st);
+};
+/** Limpia lo que devolvió la IA: nombres sin numeros largos (privacidad), saldos validos, tipos conocidos. */
+FT._bcParse = function (result) {
+  var list = result && (result.accounts || (Array.isArray(result) ? result : null));
+  if (!Array.isArray(list)) return [];
+  var out = [];
+  list.forEach(function (x) {
+    if (!x || typeof x !== 'object') return;
+    var bal = typeof x.balance === 'number' ? x.balance : parseFloat(String(x.balance == null ? '' : x.balance).replace(/[^0-9.\-]/g, ''));
+    if (!isFinite(bal)) return;
+    bal = Math.abs(Math.round(bal * 100) / 100);
+    if (bal > 1e9) return;
+    var t = String(x.type || '').toLowerCase();
+    if (t === 'prestamo' || t === 'préstamo' || t === 'deuda' || t === 'credito' || t === 'crédito') t = 'tarjeta';
+    if (!BC_TYPES[t]) t = 'cuenta';
+    var n = String(x.name == null ? '' : x.name).replace(/\d{5,}/g, '').replace(/[*•·x]{3,}/gi, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    out.push({ t: t, n: n, a: bal });
+  });
+  return out.slice(0, 12);
+};
+/** Lee y reduce la imagen (max 1400 px) -> base64 JPEG sin prefijo. Se puede reemplazar en pruebas. */
+FT._bcRead = function (file) {
+  return new Promise(function (resolve, reject) {
+    var rd = new FileReader();
+    rd.onerror = function () { reject(new Error('read')); };
+    rd.onload = function (e) {
+      var img = new Image();
+      img.onerror = function () { reject(new Error('img')); };
+      img.onload = function () {
+        var w = img.width, h = img.height, max = 1400;
+        if (w > max) { h = Math.round(h * max / w); w = max; }
+        var c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+      };
+      img.src = e.target.result;
+    };
+    rd.readAsDataURL(file);
+  });
+};
+/** Manda una imagen a /api/scan y devuelve las cuentas leidas. Se puede reemplazar en pruebas. */
+FT._bcAsk = function (b64) {
+  var prompt = 'Lee esta captura de pantalla de una app de banco. Devuelve SOLO un objeto JSON crudo (sin markdown ni explicación): ' +
+    '{"accounts":[{"name":"nombre corto de la cuenta o producto","balance":0.00,"type":"cuenta|ahorro|tarjeta|prestamo|inversion|efectivo"}]}. ' +
+    'Reglas: incluye solo cuentas, tarjetas, préstamos o inversiones con su saldo visible. balance siempre positivo, con punto decimal, sin símbolo de moneda ni separador de miles. ' +
+    'En tarjetas de crédito y préstamos, balance es lo que SE DEBE (no el crédito disponible). ' +
+    'En name NUNCA pongas números de cuenta o tarjeta ni el nombre de una persona; usa solo el banco o el producto (por ejemplo "Cuenta de nómina" o "Tarjeta Oro"). ' +
+    'Ignora movimientos, anuncios y promociones. Si no es una pantalla de banco o no se ven saldos, devuelve {"accounts":[]}. Hoy es ' + FT.todayISO() + '.';
+  return fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: b64, mediaType: 'image/jpeg', prompt: prompt }) })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (d) { var rows = FT._bcParse(d && d.result); if (!rows.length && d && d.raw) { try { rows = FT._bcParse(JSON.parse(String(d.raw).replace(/```json|```/g, '').trim())); } catch (e) {} } return rows; });
+};
+FT._bcQuota = function (consume) {
+  var today = FT.todayISO(), q = FT.get('ft_bc_quota', null);
+  if (!q || q.d !== today) q = { d: today, n: 0 };
+  if (q.n >= BC_DAILY_MAX) return false;
+  if (consume) { q.n++; FT.set('ft_bc_quota', q); }
+  return true;
+};
+FT.balanceCapture = function (onDone) {
+  var es = FT.lang === 'es', st = { phase: 'guide', rows: [], seq: 0 };
+  FT._bcCss();
+  function guideHtml() {
+    return '<div class="bc-demo"><div class="bc-phone"><div class="bc-side"></div><div class="bc-hd"></div>' +
+      '<div class="bc-acc"><i></i><b></b></div><div class="bc-acc"><i></i><b></b></div><div class="bc-acc"><i></i><b></b></div>' +
+      '<div class="bc-flash"></div><div class="bc-thumb"></div></div>' +
+      '<div class="bc-caps">' +
+      '<div class="c1"><b>1 · ' + (es ? 'Abre tu banco' : 'Open your bank') + '</b>' + (es ? 'Ve a la pantalla donde salen todas tus cuentas con su saldo.' : 'Go to the screen that lists all your accounts with their balance.') + '</div>' +
+      '<div class="c2"><b>2 · ' + (es ? 'Toma la captura' : 'Take the screenshot') + '</b>' + (es ? 'iPhone: botón lateral + subir volumen. Android: encendido + bajar volumen.' : 'iPhone: side button + volume up. Android: power + volume down.') + '</div>' +
+      '<div class="c3"><b>3 · ' + (es ? 'Súbela aquí' : 'Upload it here') + '</b>' + (es ? 'Toca "Elegir captura" y escoge esa imagen. Revisas todo antes de guardar.' : 'Tap "Choose screenshot" and pick that image. You review everything before saving.') + '</div>' +
+      '</div></div>' +
+      '<div class="bc-card bc-priv">🔒 <b>' + (es ? 'Tu privacidad' : 'Your privacy') + '</b><br>' +
+      (es ? 'La imagen se usa <b>solo para leer los nombres y saldos</b> de tus cuentas. FinTrack no la guarda: se lee y se descarta. Nada se agrega sin que tú lo confirmes.' : 'The image is used <b>only to read your account names and balances</b>. FinTrack does not keep it: it is read and discarded. Nothing is added until you confirm it.') + '</div>' +
+      '<div class="bc-card bc-tip">💡 <b>' + (es ? 'Antes de subirla' : 'Before uploading') + '</b><br>' +
+      (es ? 'Tapa o recorta tu <b>nombre</b> y los <b>números de cuenta o tarjeta</b>. Solo necesitamos el nombre de la cuenta y el saldo.' : 'Cover or crop your <b>name</b> and your <b>account or card numbers</b>. We only need the account name and the balance.') +
+      '<div class="bc-ex"><span>' + (es ? 'Cuenta de nómina' : 'Payroll account') + '</span><span class="bl">····4821</span><b>$6,500</b></div></div>' +
+      '<input type="file" id="bcFile" accept="image/*" hidden>';
+  }
+  function reviewHtml() {
+    if (!st.rows.length) return '<div class="bc-card bc-tip">' + (es ? 'No pude leer saldos en esa imagen. Prueba con otra captura donde se vean tus cuentas con su saldo.' : 'I could not read balances in that image. Try another screenshot that shows your accounts and their balance.') + '</div>';
+    return '<div class="bc-card bc-priv">' + (es ? '✅ Esto es lo que entendí. <b>Revisa que los nombres y los números estén bien</b> y corrige lo que haga falta.' : '✅ Here is what I understood. <b>Check the names and numbers</b> and fix anything that is off.') + '</div>' +
+      st.rows.map(function (r) {
+        return '<div class="bc-row" data-i="' + r.id + '"><div class="t"><select data-k="t">' +
+          Object.keys(BC_TYPES).map(function (k) { return '<option value="' + k + '"' + (r.t === k ? ' selected' : '') + '>' + BC_TYPES[k].ic + ' ' + (es ? BC_TYPES[k].es : BC_TYPES[k].en) + '</option>'; }).join('') +
+          '</select><button type="button" class="x" data-rm="' + r.id + '" aria-label="' + (es ? 'Quitar' : 'Remove') + '">✕</button></div>' +
+          '<div class="f"><input class="n" data-k="n" type="text" value="' + _escH(r.n) + '" placeholder="' + (es ? 'Nombre' : 'Name') + '"><input class="a" data-k="a" type="text" inputmode="decimal" value="' + _escH(String(r.a)) + '"></div></div>';
+      }).join('');
+  }
+  var ov = FT.modal({
+    title: es ? '📸 Llena tus saldos con una captura' : '📸 Fill your balances with a screenshot',
+    html: guideHtml(),
+    saveLabel: es ? 'Elegir captura' : 'Choose screenshot',
+    onSave: function (body) {
+      if (st.phase === 'guide') {
+        if (!FT._bcQuota(false)) { FT.toast(es ? 'Llegaste al máximo de capturas de hoy. Mañana puedes seguir, o escribe tus saldos a mano.' : 'You reached today\'s screenshot limit. Try again tomorrow, or type your balances by hand.'); return true; }
+        var inp = body.querySelector('#bcFile'); if (inp) inp.click();
+        return true;
+      }
+      if (st.phase === 'review') {
+        var rows = st.rows.filter(function (r) { return r.a > 0 || String(r.n).trim(); }).map(function (r) { return { t: r.t, n: String(r.n || '').trim(), a: r.a }; });
+        if (!rows.length) { FT.toast(es ? 'Agrega al menos una cuenta con su saldo' : 'Add at least one account with its balance'); return true; }
+        try { onDone && onDone(rows); } catch (e) { console.error('balanceCapture onDone', e); }
+        return false;
+      }
+      return true; // leyendo: no hacer nada
+    },
+    onOpen: function (body) {
+      var sb = body.parentNode.querySelector('[data-save]');
+      function setBtn(label, disabled) { if (sb) { sb.textContent = label; sb.disabled = !!disabled; sb.style.opacity = disabled ? '.5' : ''; } }
+      function showGuide() { st.phase = 'guide'; body.innerHTML = guideHtml(); wireFile(); setBtn(es ? 'Elegir captura' : 'Choose screenshot', false); }
+      function showReview() {
+        st.phase = 'review'; body.innerHTML = reviewHtml();
+        if (!st.rows.length) { setBtn(es ? 'Probar con otra captura' : 'Try another screenshot', false); st.phase = 'retry'; return; }
+        setBtn(es ? 'Usar estos saldos' : 'Use these balances', false);
+        body.oninput = function (e) {
+          var el = e.target, row = el.closest && el.closest('.bc-row'); if (!row) return;
+          var id = +row.getAttribute('data-i'), k = el.getAttribute('data-k');
+          st.rows.forEach(function (r) { if (r.id === id) { if (k === 'a') { var v = FT.numMoney(el.value); r.a = isFinite(v) && v >= 0 ? v : 0; } else r[k] = el.value; } });
+        };
+        body.onchange = function (e) { if (e.target.getAttribute && e.target.getAttribute('data-k') === 't') body.oninput(e); };
+        body.onclick = function (e) {
+          var b = e.target.closest && e.target.closest('[data-rm]'); if (!b) return;
+          var id = +b.getAttribute('data-rm'); st.rows = st.rows.filter(function (r) { return r.id !== id; }); showReview();
+        };
+      }
+      function wireFile() {
+        var inp = body.querySelector('#bcFile'); if (!inp) return;
+        inp.onchange = function () {
+          var file = inp.files && inp.files[0]; if (!file) return;
+          if (!FT._bcQuota(true)) { FT.toast(es ? 'Llegaste al máximo de capturas de hoy.' : 'Daily screenshot limit reached.'); return; }
+          st.phase = 'reading'; var my = ++st.seq;
+          body.innerHTML = '<div class="bc-load"><div class="bc-spin"></div>' + (es ? 'Leyendo tus saldos…' : 'Reading your balances…') + '</div>';
+          setBtn(es ? 'Leyendo…' : 'Reading…', true);
+          FT._bcRead(file).then(function (b64) { return FT._bcAsk(b64); }).then(function (rows) {
+            if (my !== st.seq) return;
+            st.rows = rows.map(function (r) { return { id: ++st.seq + 1000, t: r.t, n: r.n, a: r.a }; });
+            showReview();
+          }).catch(function (err) {
+            console.error('balanceCapture', err);
+            if (my !== st.seq) return;
+            FT.toast(es ? '⚠️ No pude leer la imagen. Intenta de nuevo o escribe tus saldos a mano.' : '⚠️ I could not read that image. Try again or type your balances by hand.');
+            showGuide();
+          });
+        };
+      }
+      // "Probar con otra captura" (cuando no se leyo nada) vuelve a la guia
+      sb.addEventListener('click', function () { if (st.phase === 'retry') { showGuide(); } });
+      wireFile();
+    }
+  });
+  return ov;
+};
+
 FT.boot = function () {
   var isPublic = document.documentElement.hasAttribute('data-ft-public');
   var u = FT.loadUser();
