@@ -498,7 +498,7 @@ function captureBalancesLogin() {
     var map = { cuenta: 'cuenta', ahorro: 'ahorro', libre: 'libre', emerg: 'emerg', tarjeta: 'deuda', inversion: 'inv', efectivo: 'efectivo' };
     // Las filas de arranque que no se tocaron se reemplazan por lo que se leyo
     W.rows = W.rows.filter(function (r) { return String(r.n || '').trim() || String(r.a || '').trim(); });
-    var added = 0;
+    var added = 0, before = W.rows.slice();
     rows.forEach(function (x) {
       var kind = map[x.t] || 'cuenta';
       // una cuenta conjunta no se mezcla con tu ahorro libre ni tu emergencia: queda con su propio nombre
@@ -507,10 +507,10 @@ function captureBalancesLogin() {
       var amt = cop ? String(Math.round(x.a)) : (x.a % 1 ? x.a.toFixed(2) : String(Math.round(x.a)));
       var nm = String(x.n || '').trim().toLowerCase();
       // misma cuenta (mismo nombre y monto) ya en la lista: no se duplica
-      var dup = nm && W.rows.some(function (r) { return String(r.n || '').trim().toLowerCase() === nm && String(r.a) === amt; });
+      var dup = nm && before.some(function (r) { return String(r.n || '').trim().toLowerCase() === nm && String(r.a) === amt && String(r.p || '') === String(x.p || ''); });
       if (dup) return;
       var row = mkRow(kind);
-      row.n = x.n; row.a = amt; if (x.j) row.j = true;
+      row.n = x.n; row.a = amt; if (x.j) row.j = true; if (x.p) row.p = x.p;
       W.rows.push(row); added++;
     });
     W.balSkipped = false;

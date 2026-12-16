@@ -77,6 +77,31 @@ module.exports = async function (t, lib) {
   t.check('el vault "Emergency Fund" va al fondo de emergencia', Math.abs(FT.emergencyBalance() - 5000.01) < 0.011);
   t.check('las cuentas guardadas son de uno (no se marca hogar todavia)', FT.checking().length === 2 && FT.checking().every(function (c) { return !c.hogar; }), JSON.stringify(FT.checking().map(function (c) { return c.name; })));
 
+  // ── correcciones de la revision independiente ──
+  var A = FT._bcParse({ accounts: [{ name: 'Checking', balance: 2000, type: 'cuenta' }] }), B = FT._bcParse({ accounts: [{ name: 'Checking', balance: 800, type: 'cuenta' }] });
+  var mm = FT._bcMerge([A, B]);
+  t.check('dos cuentas con el mismo nombre y saldo distinto no se pierden: quedan las dos y se marcan', mm.length === 2 && mm.every(function (x) { return x.dn; }) && mm[0].a + mm[1].a === 2800);
+  t.check('el mismo nombre y el mismo saldo en dos fotos si es la misma cuenta', FT._bcMerge([A, A]).length === 1);
+  var chase = FT._bcMerge([FT._bcParse({ accounts: [{ name: 'Chase', balance: 500, type: 'cuenta' }] }), FT._bcParse({ accounts: [{ name: 'Chase', balance: 300, type: 'tarjeta' }] })]);
+  t.check('una cuenta y una tarjeta con el mismo nombre no se fusionan', chase.length === 2 && !chase[0].dn);
+  var n1 = FT._bcParse({ accounts: [{ name: '', balance: 10, type: 'cuenta' }] }), n2 = FT._bcParse({ accounts: [{ name: '', balance: 20, type: 'cuenta' }] });
+  t.check('dos cuentas sin nombre en fotos distintas no se fusionan', FT._bcMerge([n1, n2]).length === 2);
+  var p1 = FT._bcParse({ accounts: [{ name: 'Ahorros', balance: 600, type: 'ahorro', available: 0, vaults: [{ name: 'A', balance: 100 }, { name: 'B', balance: 200 }, { name: 'C', balance: 300 }] }] });
+  var p2 = FT._bcParse({ accounts: [{ name: 'Ahorros', balance: 600, type: 'ahorro', available: 0, vaults: [{ name: 'C', balance: 300 }, { name: 'D', balance: 400 }] }] });
+  var pm = FT._bcMerge([p1, p2]);
+  t.check('capturas parciales de la misma cuenta se unen sin repetir vaults, y avisa que ahora no cuadra', pm.length === 4 && pm.every(function (x) { return x.bad; }), JSON.stringify(pm.map(function (x) { return x.n + x.a; })));
+  t.check('nombres con letras fuera de a-z (ü, ñ) tambien se reconocen', FT._bcKey('Cuenta Ñandú') === 'cuentañandú');
+  // el filtro de repetidos de la lista no borra dos vaults iguales de una captura
+  w.W.rows = []; w.drawRows();
+  FT._bcRead = function () { return Promise.resolve('AAAA'); };
+  FT._bcAsk = function () { return Promise.resolve(FT._bcParse({ accounts: [{ name: 'Ahorros', balance: 200, type: 'ahorro', available: 0, vaults: [{ name: '', balance: 100 }, { name: '', balance: 100 }] }] })); };
+  lib.click(w, d.getElementById('wCapture'));
+  FT.set('ft_bc_quota', { d: FT.todayISO(), n: 0 });
+  fakeFiles(last('.ft-modal-box #bcFile'), 1);
+  await lib.sleep(80);
+  lib.click(w, save());
+  t.check('dos vaults con el mismo monto en la misma captura se guardan los dos', w.W.rows.length === 2, JSON.stringify(w.W.rows.map(function (x) { return x.n + x.a; })));
+
   // ── el tope: solo se leen las fotos que quedan ──
   FT.set('ft_bc_quota', { d: FT.todayISO(), n: 4 });
   t.check('quedan N capturas segun el tope', FT._bcLeft() === 1);

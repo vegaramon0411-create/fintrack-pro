@@ -7002,7 +7002,8 @@ FT._bcNum = function (v, cop) {
   return isFinite(n) ? (neg ? -n : n) : NaN;
 };
 FT._bcClean = function (s) { return String(s == null ? '' : s).replace(/[*•·.xX]{2,}[\s-]*\d{2,6}/g, '').replace(/\d(?:[\s-]?\d){3,}/g, '').replace(/[*•·]{2,}/g, '').replace(/\s+/g, ' ').trim().slice(0, 40); };
-FT._bcKey = function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9áéíóúñ]/g, ''); };
+FT._bcKey = function (s) { return String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); };
+var _bcSeq = 0;
 /** Convierte lo que devolvio la IA en filas {t, n, a, j, p, g, bad}.
  *  Una cuenta con vaults se vuelve una fila por vault + su disponible (nunca se cuenta el total de la cuenta:
  *  asi no hay doble conteo). j = conjunta, p = cuenta que contiene el vault, g = clave de la cuenta,
@@ -7020,7 +7021,7 @@ FT._bcParse = function (result) {
     if (!BC_TYPES[t]) t = 'cuenta';
     var nm = FT._bcClean(x.name);
     var joint = x.joint === true || /\b(joint|conjunt[ao]s?|compartid[ao]s?|shared)\b/i.test(String(x.name || ''));
-    var g = FT._bcKey(nm) || ('x' + out.length);
+    var g = (FT._bcKey(nm) || ('x' + (++_bcSeq))) + (t === 'tarjeta' ? '|t' : '');
     var vs = [];
     if (Array.isArray(x.vaults) && (t === 'ahorro' || t === 'cuenta')) x.vaults.forEach(function (v) {
       if (!v || typeof v !== 'object') return;
@@ -7031,19 +7032,21 @@ FT._bcParse = function (result) {
       var sum = vs.reduce(function (s, v) { return s + v.a; }, 0), av = x.available == null ? NaN : amt(x.available);
       if (!isFinite(av) && isFinite(bal) && bal - sum > 0.005) av = Math.round((bal - sum) * 100) / 100;
       var tot = sum + (isFinite(av) ? av : 0), bad = isFinite(bal) && Math.abs(tot - bal) > Math.max(1, bal * 0.01);
-      vs.forEach(function (v) { out.push({ t: (!joint && /emerg/i.test(v.n)) ? 'emerg' : 'ahorro', n: v.n, a: v.a, j: joint, p: nm, g: g, bad: bad }); });
-      if (isFinite(av) && av > 0) out.push({ t: joint ? 'ahorro' : 'libre', n: nm, a: av, j: joint, p: nm, g: g, bad: bad });
+      vs.forEach(function (v) { out.push({ t: (!joint && /emerg/i.test(v.n)) ? 'emerg' : 'ahorro', n: v.n, a: v.a, j: joint, p: nm, g: g, bad: bad, tot: bal }); });
+      if (isFinite(av) && av > 0) out.push({ t: joint ? 'ahorro' : 'libre', n: nm, a: av, j: joint, p: nm, g: g, bad: bad, tot: bal });
     } else if (isFinite(bal)) {
       if (t === 'ahorro' && !joint && /emerg/i.test(nm)) t = 'emerg';
       out.push({ t: t, n: nm, a: bal, j: joint, g: g });
     }
   });
-  return out.slice(0, 30);
+  return out.slice(0, 60);
 };
 /** Une las lecturas de varias fotos. Si una cuenta sale en dos fotos se queda la mas detallada
  *  (la que trae sus vaults), nunca las dos. */
 FT._bcMerge = function (lists) {
   var groups = [], idx = {};
+  function det(gr) { return gr.some(function (r) { return !!r.p; }); }
+  function same(a, b) { return a.length === b.length && a.every(function (r, i) { return r.n === b[i].n && r.a === b[i].a; }); }
   (lists || []).forEach(function (rows) {
     var local = {}, order = [];
     (rows || []).forEach(function (r) {
@@ -7053,31 +7056,25 @@ FT._bcMerge = function (lists) {
     });
     order.forEach(function (k) {
       var gr = local[k], i = idx[k];
-      if (i == null) { idx[k] = groups.length; groups.push(gr); }
-      else if (gr.length > groups[i].length) groups[i] = gr;
+      if (i == null) { idx[k] = groups.length; groups.push(gr); return; }
+      var cur = groups[i];
+      if (det(gr) && det(cur)) {
+        // dos fotos con los vaults de la misma cuenta (puede ser una captura parcial): se unen sin repetir
+        var u = cur.slice();
+        gr.forEach(function (r) { if (!u.some(function (x) { return x.n === r.n && x.a === r.a; })) u.push(r); });
+        var tot = u.reduce(function (s, r) { return r.tot > 0 ? r.tot : s; }, 0), sum = u.reduce(function (s, r) { return s + r.a; }, 0);
+        var bad = tot > 0 && Math.abs(sum - tot) > Math.max(1, tot * 0.01);
+        groups[i] = u.map(function (r) { var c = {}; for (var f in r) c[f] = r[f]; c.bad = bad; return c; });
+      } else if (det(gr)) groups[i] = gr;                      // la foto con vaults gana al total suelto
+      else if (det(cur)) { /* ya tengo la detallada */ }
+      else if (same(gr, cur)) { /* misma cuenta repetida */ }
+      else {                                                   // mismo nombre y distinto saldo: se dejan las dos y se avisa
+        var both = cur.concat(gr).map(function (r) { var c = {}; for (var f in r) c[f] = r[f]; c.dn = true; return c; });
+        groups[i] = both;
+      }
     });
   });
-  return groups.reduce(function (a, g) { return a.concat(g); }, []).slice(0, 40);
-};
-/** Lee y reduce la imagen (max 1400 px) -> base64 JPEG sin prefijo. Se puede reemplazar en pruebas. */
-FT._bcRead = function (file) {
-  return new Promise(function (resolve, reject) {
-    var rd = new FileReader();
-    rd.onerror = function () { reject(new Error('read')); };
-    rd.onload = function (e) {
-      var img = new Image();
-      img.onerror = function () { reject(new Error('img')); };
-      img.onload = function () {
-        var w = img.width, h = img.height, max = 1400;
-        if (w > max) { h = Math.round(h * max / w); w = max; }
-        var c = document.createElement('canvas'); c.width = w; c.height = h;
-        c.getContext('2d').drawImage(img, 0, 0, w, h);
-        resolve(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
-      };
-      img.src = e.target.result;
-    };
-    rd.readAsDataURL(file);
-  });
+  return groups.reduce(function (a, g) { return a.concat(g); }, []).slice(0, 80);
 };
 /** Manda una imagen a /api/scan y devuelve las cuentas leidas. Se puede reemplazar en pruebas. */
 FT._bcAsk = function (b64) {
@@ -7130,8 +7127,10 @@ FT.balanceCapture = function (onDone, opts) {
     if (!st.rows.length) return '<div class="bc-card bc-tip">' + (es ? 'No pude leer saldos en esa imagen. Prueba con otra captura donde se vean tus cuentas con su saldo.' : 'I could not read balances in that image. Try another screenshot that shows your accounts and their balance.') + '</div>';
     var bads = {}; st.rows.forEach(function (r) { if (r.bad && r.p) bads[r.p] = 1; });
     var badNames = Object.keys(bads), anyJ = st.rows.some(function (r) { return r.j; });
+    var dnames = {}; st.rows.forEach(function (r) { if (r.dn) dnames[r.n] = 1; }); dnames = Object.keys(dnames);
     return '<div class="bc-card bc-priv">' + (es ? '✅ Esto es lo que entendí. <b>Revisa que los nombres y los números estén bien</b> y corrige lo que haga falta. Si una cuenta está en rojo (sobregiro) o es una tarjeta, cámbiala a «Tarjeta o deuda».' : '✅ Here is what I understood. <b>Check the names and numbers</b> and fix anything that is off. If an account is overdrawn or is a card, change it to "Card or debt".') + '</div>' +
       (badNames.length ? '<div class="bc-card bc-warn">⚠️ ' + (es ? 'Los vaults de <b>' + _escH(badNames.join(', ')) + '</b> no suman el saldo de la cuenta. Puede faltar alguno que no se vio en la captura: súbela completa o corrige los montos.' : 'The vaults of <b>' + _escH(badNames.join(', ')) + '</b> do not add up to the account balance. One may be missing from the screenshot: upload the full screen or fix the amounts.') + '</div>' : '') +
+      (dnames.length ? '<div class="bc-card bc-warn">⚠️ ' + (es ? '<b>' + _escH(dnames.join(', ')) + '</b> salió en dos fotos con saldos distintos. Quita la fila que ya no sea cierta.' : '<b>' + _escH(dnames.join(', ')) + '</b> appears in two photos with different balances. Remove the row that is out of date.') + '</div>' : '') +
       (anyJ ? '<div class="bc-card bc-tip">👥 ' + (es ? 'Marqué como <b>conjuntas</b> las cuentas compartidas. Por ahora se guardan en tu lista; cuando tengas tu hogar las pasas ahí. Quita la marca si no es conjunta.' : 'I marked shared accounts as <b>joint</b>. For now they are saved in your list; once you have your household you move them there. Untick it if it is not joint.') + '</div>' : '') +
       st.rows.map(function (r) {
         return '<div class="bc-row" data-i="' + r.id + '"><div class="t"><select data-k="t">' +
@@ -7186,7 +7185,7 @@ FT.balanceCapture = function (onDone, opts) {
           var left = FT._bcLeft();
           if (left < 1) { FT.toast(es ? 'Llegaste al máximo de capturas de hoy.' : 'Daily screenshot limit reached.'); return; }
           if (files.length > left) { files = files.slice(0, left); FT.toast(es ? 'Hoy solo te quedan ' + left + ' captura(s); leo las primeras.' : 'Only ' + left + ' screenshot(s) left today; reading the first ones.'); }
-          files = files.slice(0, 5);
+          if (files.length > 5) { files = files.slice(0, 5); FT.toast(es ? 'Leo las primeras 5 imágenes.' : 'Reading the first 5 images.'); }
           st.phase = 'reading'; var my = ++st.seq, failed = 0;
           body.innerHTML = '<div class="bc-load"><div class="bc-spin"></div>' + (files.length > 1 ? (es ? 'Leyendo tus ' + files.length + ' capturas…' : 'Reading your ' + files.length + ' screenshots…') : (es ? 'Leyendo tus saldos…' : 'Reading your balances…')) + '</div>';
           setBtn(es ? 'Leyendo…' : 'Reading…', true);
@@ -7200,7 +7199,7 @@ FT.balanceCapture = function (onDone, opts) {
               showGuide(); return;
             }
             var rows = FT._bcMerge(ok);
-            st.rows = rows.map(function (r) { return { id: ++st.seq + 1000, t: r.t, n: r.n, a: r.a, j: !!r.j, p: r.p || '', g: r.g || '', bad: !!r.bad }; }); st.had = st.rows.length > 0;
+            st.rows = rows.map(function (r) { return { id: ++st.seq + 1000, t: r.t, n: r.n, a: r.a, j: !!r.j, p: r.p || '', g: r.g || '', bad: !!r.bad, dn: !!r.dn }; }); st.had = st.rows.length > 0;
             showReview();
             if (failed) FT.toast(es ? '⚠️ No pude leer ' + failed + ' de las imágenes. Revisa lo que sí leí.' : '⚠️ I could not read ' + failed + ' of the images. Check what I did read.');
           });
