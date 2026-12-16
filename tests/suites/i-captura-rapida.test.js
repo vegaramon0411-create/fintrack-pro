@@ -1,0 +1,33 @@
+/* Captura rapida: monto primero, categoria en botones, nota opcional, fecha plegada. */
+module.exports = async function (t, lib) {
+  var r = await lib.load('/dashboard.html', {});
+  var w = r.w, d = r.d;
+  w.FT.addEntry({ type: 'ingreso', desc: 'Sueldo', amount: 5000, date: w.FT.todayISO(), incomeKind: 'extra' });
+  w.FT.openEntry('gasto'); await lib.sleep(200);
+  var ov = d.querySelectorAll('.ft-overlay'); ov = ov[ov.length - 1];
+  var fields = ov.querySelectorAll('.ft-field');
+  t.check('el monto es el primer campo', fields[0].querySelector('#eAmt') !== null);
+  t.check('la categoria sale como botones y la lista queda oculta', ov.querySelectorAll('.ft-chips button').length >= 5 && ov.querySelector('#eCat').closest('.ft-field').style.display === 'none');
+  t.check('la fecha queda plegada en "Mas opciones"', ov.querySelector('#eMore') && ov.querySelector('#eMore').style.display === 'none' && ov.querySelector('#eMore').contains(ov.querySelector('#eDate')));
+  var gas = Array.prototype.slice.call(ov.querySelectorAll('.ft-chips button')).filter(function (b) { return b.textContent.indexOf('Gasolina') >= 0; })[0];
+  lib.click(w, gas);
+  t.check('tocar un boton elige la categoria', ov.querySelector('#eCat').value.indexOf('Gasolina') >= 0);
+  var before = w.FT.data().transactions.length;
+  ov.querySelector('#eAmt').value = '250';
+  lib.click(w, Array.prototype.slice.call(d.querySelectorAll('[data-save]')).pop()); await lib.sleep(500);
+  var txs = w.FT.data().transactions, last = txs[txs.length - 1];
+  t.check('se guarda solo con monto y categoria; la nota vacia queda con el nombre de la categoria', txs.length === before + 1 && last.amount === 250 && last.desc === 'Gasolina' && last.date === w.FT.todayISO(), before + '|' + txs.length + '|' + JSON.stringify(last));
+  w.FT.openEntry('gasto'); await lib.sleep(200);
+  ov = d.querySelectorAll('.ft-overlay'); ov = ov[ov.length - 1];
+  lib.click(w, Array.prototype.slice.call(d.querySelectorAll('[data-save]')).pop()); await lib.sleep(300);
+  t.check('sin monto no guarda y avisa', w.FT.data().transactions.length === before + 1);
+  w.FT.closeTop();
+  w.FT.openEntry('ingreso'); await lib.sleep(200);
+  ov = d.querySelectorAll('.ft-overlay'); ov = ov[ov.length - 1];
+  ov.querySelector('#eAmt').value = '1000';
+  lib.click(w, Array.prototype.slice.call(d.querySelectorAll('[data-save]')).pop()); await lib.sleep(500);
+  var tx2 = w.FT.data().transactions; var l2 = tx2[tx2.length - 1];
+  t.check('un ingreso sin nota se guarda como "Ingreso"', l2.type === 'ingreso' && l2.amount === 1000 && l2.desc === 'Ingreso', JSON.stringify(l2));
+  t.check('sin errores en captura rapida', r.errors.length === 0, r.errors.join(' | '));
+  r.close();
+};

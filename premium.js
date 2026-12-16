@@ -3586,6 +3586,44 @@ function renderAcctStatus(body, getAmount, onMoved) {
   }
 }
 
+/** Captura rapida (aprobada por simulacion, dic-2026): monto primero y con foco, categoria como botones, y fecha/cuenta plegadas en "Mas opciones". Solo reordena y esconde campos: los ids y la logica de guardado no cambian. */
+FT._quickEntryLayout = function (body, es) {
+  try {
+    var amt = body.querySelector('#eAmt'), desc = body.querySelector('#eDesc');
+    var amtF = amt && amt.closest('.ft-field'), descF = desc && desc.closest('.ft-field');
+    if (amtF && descF && descF.parentNode === amtF.parentNode) {
+      amtF.parentNode.insertBefore(amtF, descF.parentNode.firstChild);
+      amt.style.cssText = 'font-family:var(--round-font);font-weight:900;font-size:30px;text-align:center;padding:12px;background:#fff;border:1.5px solid var(--g-main);';
+      setTimeout(function () { try { amt.focus(); } catch (e) {} }, 60);
+    }
+    var cat = body.querySelector('#eCat'), catF = cat && cat.closest('.ft-field');
+    if (cat && catF) {
+      var main = ['Supermercado', 'Restaurantes', 'Gasolina', 'Salud', 'Otros'], opts = Array.prototype.slice.call(cat.options);
+      var chips = document.createElement('div'); chips.className = 'ft-chips'; chips.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px';
+      var all = [];
+      main.forEach(function (n) { var o = opts.find(function (x) { return x.textContent.indexOf(n) >= 0; }); if (o) all.push(o); });
+      var mk = function (txt, on) { var b = document.createElement('button'); b.type = 'button'; b.className = 'tap'; b.textContent = txt; b.style.cssText = 'padding:7px 12px;border-radius:99px;border:.5px solid var(--hair2);background:' + (on ? 'var(--g-light)' : '#fff') + ';color:' + (on ? 'var(--g-dark)' : 'var(--ink)') + ';font:800 12px var(--ui-font);box-shadow:0 2px 6px -3px rgba(20,20,30,.25);cursor:pointer'; return b; };
+      var btns = all.map(function (o) { var b = mk(o.textContent, o.value === cat.value); b.onclick = function () { cat.value = o.value; btns.forEach(function (x) { x.style.background = '#fff'; x.style.color = 'var(--ink)'; }); b.style.background = 'var(--g-light)'; b.style.color = 'var(--g-dark)'; catF.style.display = 'none'; }; chips.appendChild(b); return b; });
+      var more = mk((es ? 'Más…' : 'More…'), false); more.onclick = function () { catF.style.display = ''; more.style.display = 'none'; };
+      chips.appendChild(more);
+      var lab = document.createElement('label'); lab.textContent = es ? 'Categoría' : 'Category'; lab.style.cssText = 'display:block;font-size:11px;font-weight:800;color:var(--text3);margin:2px 0 6px';
+      var wrap = document.createElement('div'); wrap.appendChild(lab); wrap.appendChild(chips);
+      catF.parentNode.insertBefore(wrap, catF); catF.style.display = 'none';
+      if (btns[0] && cat.value === all[0].value) { /* ya marcada */ } else { btns.forEach(function (b, i) { if (all[i].value === cat.value) { b.style.background = 'var(--g-light)'; b.style.color = 'var(--g-dark)'; } }); }
+    }
+    var dateF = body.querySelector('#eDate') && body.querySelector('#eDate').closest('.ft-field');
+    if (dateF) {
+      var moreBox = document.createElement('div'); moreBox.id = 'eMore'; moreBox.style.display = 'none';
+      var link = document.createElement('button'); link.type = 'button'; link.className = 'tap'; link.style.cssText = 'display:block;margin:2px auto 10px;background:none;border:none;color:var(--g-main);font:800 12px var(--ui-font);cursor:pointer';
+      var setLink = function (open) { link.textContent = (es ? 'Hoy · cambiar fecha o cuenta ' : 'Today · change date or account ') + (open ? '▴' : '▾'); };
+      setLink(false);
+      link.onclick = function () { var open = moreBox.style.display === 'none'; moreBox.style.display = open ? '' : 'none'; setLink(open); };
+      dateF.parentNode.insertBefore(link, dateF); dateF.parentNode.insertBefore(moreBox, dateF); moreBox.appendChild(dateF);
+      ['#eAcctPersWrap'].forEach(function (q) { var n = body.querySelector(q); if (n) moreBox.appendChild(n); });
+      var aIn = body.querySelector('#eAcctIn'); if (aIn && aIn.closest('.ft-field')) moreBox.appendChild(aIn.closest('.ft-field'));
+    }
+  } catch (e) {}
+};
 function openEntry(type, preset) {
   var es = FT.lang === 'es';
   var isServ = type === 'servicio';
@@ -3663,7 +3701,7 @@ function openEntry(type, preset) {
   var ov = FT.modal({
     title: (es ? 'Nuevo: ' : 'New: ') + titles[type],
     html:
-      '<div class="ft-field"><label>' + (es ? 'Descripción' : 'Description') + '</label><input id="eDesc" placeholder="' + (es ? 'Ej. Soriana' : 'e.g. Store') + '"></div>' +
+      '<div class="ft-field" id="eDescWrap"><label>' + (es ? 'Nota (opcional)' : 'Note (optional)') + '</label><input id="eDesc" placeholder="' + (es ? 'Ej. Soriana' : 'e.g. Store') + '"></div>' +
       '<div class="ft-field"><label>' + (es ? 'Monto' : 'Amount') + '</label><input id="eAmt" inputmode="decimal" placeholder="$0"></div>' +
       '<div class="ft-field"><label>' + (es ? 'Fecha' : 'Date') + '</label><input id="eDate" type="date" value="' + FT.todayISO() + '"></div>' +
       extra,
@@ -3714,6 +3752,7 @@ function openEntry(type, preset) {
         persSel.addEventListener('change', updAcctStatus);
         if (h) { h.addEventListener('click', updAcctStatus); p.addEventListener('click', updAcctStatus); }
       }
+      FT._quickEntryLayout(body, es);
       function sel(on, off) {
         on.style.borderColor = 'var(--g-main)'; on.style.background = 'var(--g-light)'; on.style.color = 'var(--g-dark)';
         off.style.borderColor = 'var(--hair)'; off.style.background = 'var(--sunk)'; off.style.color = 'var(--text2)';
@@ -3741,7 +3780,8 @@ function openEntry(type, preset) {
           : (realType === 'gasto' && !state.hogar && body.querySelector('#eAcctPers') ? (body.querySelector('#eAcctPers').value || undefined)
             : (realType === 'ingreso' && body.querySelector('#eAcctIn') ? (body.querySelector('#eAcctIn').value || undefined) : undefined))
       };
-      if (!o.desc || !FT.numMoney(o.amount) || !o.date) { FT.toast(FT.lang === 'es' ? 'Completa descripción, monto y fecha' : 'Fill description, amount and date'); return true; }
+      if (!o.desc) o.desc = (o.cat ? String(o.cat).replace(/^[^A-Za-z\u00C0-\u017F]+/, '').trim() : '') || titles[type] || '';   // nota opcional: si no escribes, queda la categoria o el tipo
+      if (!o.desc || !FT.numMoney(o.amount) || !o.date) { FT.toast(FT.lang === 'es' ? 'Escribe el monto' : 'Enter the amount'); return true; }
 
       // Aporte al hogar: se anota como aporte del hogar, sin tocar el presupuesto personal.
       if (realType === 'ingreso' && state.incomeHogar) {
