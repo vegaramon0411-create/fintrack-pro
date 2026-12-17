@@ -2023,6 +2023,8 @@ FT.jointMatch = function (name) {
   });
   return best;
 };
+/** true si vi las cuentas de mi pareja hace poco (se compara contra datos frescos, no contra una copia vieja). */
+FT.partnerFresh = function () { var t = parseFloat(FT.get('ft_partner_synced_at', 0)) || 0; return t > 0 && Date.now() - t < 15 * 60000 && !!FT.partnerProfile(); };
 FT.jointReasons = function () { return FT.lang === 'es' ? ['Error de dedo', 'Saldo desactualizado', 'Otro'] : ['Typo', 'Outdated balance', 'Other']; };
 FT.jointPending = function () {
   var l = FT.get('ft_joint_pending', []);
@@ -2074,7 +2076,7 @@ FT.jointFix = function (m, amount, reason) {
 FT.openCorregirConjunta = function (acct) {
   var es = FT.lang === 'es', pn = FT.hogar().partnerName || (es ? 'tu pareja' : 'your partner');
   return FT.modal({
-    title: (es ? '⚖️ Corregir saldo · ' : '⚖️ Correct balance · ') + (acct.name || ''),
+    title: (es ? '⚖️ Corregir saldo · ' : '⚖️ Correct balance · ') + _escH(acct.name || ''),
     html: '<div class="ft-field"><label>' + (es ? 'Saldo actual' : 'Current balance') + '</label><div style="font-size:20px;font-weight:900">' + FT.money(parseFloat(acct.amount) || 0, { cents: true }) + '</div></div>' +
       '<div class="ft-field"><label>' + (es ? 'Saldo correcto' : 'Correct balance') + '</label><input id="cjSaldo" inputmode="decimal" value="' + (parseFloat(acct.amount) || 0) + '"></div>' +
       '<div class="ft-field"><label>' + (es ? 'Motivo' : 'Reason') + '</label><select id="cjWhy">' + FT.jointReasons().map(function (x) { return '<option>' + _escH(x) + '</option>'; }).join('') + '</select></div>' +
@@ -2095,9 +2097,9 @@ FT.openCorregirConjunta = function (acct) {
 FT.jointPendingSheet = function (onDone) {
   var es = FT.lang === 'es', list = FT.jointPending(); if (!list.length) return null;
   var h = FT.hogar(), conn = !!(h.connected && !h.manuallyLeft), pn = h.partnerName || (es ? 'tu pareja' : 'your partner');
-  var ready = !conn || !!FT.partnerProfile();   // conectado pero sin haber visto aun las cuentas de mi pareja: no se compara a ciegas
-  var st = {};
-  list.forEach(function (i) { var m = conn && ready ? FT.jointMatch(i.name) : null; st[i.id] = { m: m, dec: m ? 'keep' : 'add', why: FT.jointReasons()[0] }; });
+  var ready = !conn || FT.partnerFresh();   // conectado pero sin haber visto aun las cuentas de mi pareja: no se compara a ciegas
+  var st = {}, done = {};
+  list.forEach(function (i) { var m = conn && ready ? FT.jointMatch(i.name) : null; st[i.id] = { m: m, dec: m ? (m.exact ? 'keep' : null) : 'add', why: FT.jointReasons()[0] }; });
   function title(i) { return _escH(i.p && i.p !== i.name ? i.p + ' · ' + i.name : i.name); }
   function paint(body) {
     var out = '<div class="s" style="font-size:13px;color:var(--text2);line-height:1.45;margin-bottom:10px">' + (!ready ? (es ? 'Aún no puedo ver las cuentas de ' + _escH(pn) + '. Abre la app con internet e inténtalo de nuevo, para no duplicar nada.' : 'I cannot see ' + _escH(pn) + '\'s accounts yet. Open the app online and try again so nothing is duplicated.')
@@ -2105,10 +2107,11 @@ FT.jointPendingSheet = function (onDone) {
       : (es ? 'Estas cuentas son de los dos y esperan a que conectes tu hogar. Si tu pareja ya las puso, mejor espera: al conectarte se comparan. Si no, agrégalas ahora.' : 'These accounts belong to both of you and are waiting for you to connect your household. If your partner already added them, better wait: they are compared when you connect. Otherwise add them now.')) + '</div>';
     list.forEach(function (i) {
       var s = st[i.id], m = s.m;
-      out += '<div class="bc-row" style="margin-bottom:10px"><div class="t"><b style="flex:1;font-size:14px">' + title(i) + '</b><span class="pill" style="background:var(--g-light);color:var(--g-dark);font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px">' + (m ? (es ? 'ya existe' : 'already exists') : (es ? 'nueva' : 'new')) + '</span></div>' +
+      out += '<div class="bc-row" style="margin-bottom:10px"><div class="t"><b style="flex:1;font-size:14px">' + title(i) + '</b><span class="pill" style="background:var(--g-light);color:var(--g-dark);font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px">' + (m ? (m.exact ? (es ? 'ya existe' : 'already exists') : (es ? 'parecida' : 'similar')) : (es ? 'nueva' : 'new')) + '</span></div>' +
         '<div style="display:flex;justify-content:space-between;font-size:13.5px;font-weight:700;padding:2px 0"><span>' + (es ? 'En tu lista' : 'In your list') + '</span><span>' + FT.money(i.amount, { cents: true }) + '</span></div>';
       if (m) {
         out += '<div style="display:flex;justify-content:space-between;font-size:13.5px;font-weight:700;padding:2px 0"><span>' + (es ? 'En el hogar (' + (m.mine ? 'tú' : _escH(pn)) + ')' : 'In the household (' + (m.mine ? 'you' : _escH(pn)) + ')') + '</span><span>' + FT.money(parseFloat(m.acct.amount) || 0, { cents: true }) + '</span></div>';
+        if (!m.exact) out += '<div class="bc-card bc-warn" style="margin:6px 0 0">' + (es ? 'Se parece a «' + _escH(m.acct.name || '') + '», pero el nombre no es igual. Elige qué hacer.' : 'It looks like "' + _escH(m.acct.name || '') + '", but the name is not the same. Choose what to do.') + '</div>';
         [['keep', es ? 'Dejar la del hogar' : 'Keep the household one', es ? 'Recomendado. Tu fila se descarta.' : 'Recommended. Your row is dropped.'],
          ['mine', es ? 'Mi saldo es el correcto' : 'My balance is right', es ? 'Corrijo el saldo con motivo.' : 'I correct the balance with a reason.'],
          ['other', es ? 'Es otra cuenta' : 'It is another account', es ? 'La agrego aparte, con su propio nombre.' : 'I add it separately, with its own name.']].forEach(function (o) {
@@ -2123,29 +2126,39 @@ FT.jointPendingSheet = function (onDone) {
     body.querySelectorAll('select[data-why]').forEach(function (sel) { sel.onchange = function () { st[sel.getAttribute('data-why')].why = sel.value; }; });
   }
   FT._bcCss();
-  return FT.modal({
+  var ov = FT.modal({
     title: es ? '👥 Tus cuentas conjuntas' : '👥 Your joint accounts',
     html: '<div id="jpBody"></div>',
     saveLabel: !ready ? (es ? 'Cerrar' : 'Close') : conn ? (es ? 'Listo' : 'Done') : (es ? 'Agregarlas ahora' : 'Add them now'),
     onOpen: function (body) { paint(body.querySelector('#jpBody')); },
     onSave: function () {
       if (!ready) return false;
-      var accts = FT.checking(), made = 0, fixed = 0;
+      var unres = list.filter(function (i) { return !done[i.id] && st[i.id].dec == null; });
+      if (unres.length) { FT.toast(es ? 'Elige qué hacer con «' + unres[0].name + '»' : 'Choose what to do with "' + unres[0].name + '"'); return true; }
+      var accts = FT.checking(), made = 0, fixed = 0, failed = [];
       list.forEach(function (i) {
+        if (done[i.id]) return;
         var s = st[i.id], nm = (i.p && i.p !== i.name ? i.p + ' · ' + i.name : i.name) || (es ? 'Cuenta conjunta' : 'Joint account');
-        if (s.dec === 'keep') return;
-        if (s.dec === 'mine' && s.m) { var r = FT.jointFix(s.m, i.amount, s.why); if (r && r.ok) fixed++; return; }
+        if (s.dec === 'keep') { done[i.id] = 1; return; }
+        if (s.dec === 'mine' && s.m) { var r = FT.jointFix(s.m, i.amount, s.why); if (r && r.ok) { fixed++; done[i.id] = 1; } else failed.push(nm); return; }
         var taken = FT.hogarJointAccounts().concat(FT.partnerJointAccounts(), accts.filter(function (a) { return a.hogar; })).some(function (a) { return _jk(a.name) === _jk(nm); });
         if (taken) nm = nm + ' (2)';
+        done[i.id] = 1;
         accts.push({ id: 'chk_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), name: nm.slice(0, 40), amount: i.amount, hogar: true, kind: 'checking', updatedAt: FT.todayISO() }); made++;
       });
       if (made) FT.saveChecking(accts);
-      FT.set('ft_joint_pending', []); FT._changed();
+      FT.set('ft_joint_pending', FT.jointPending().filter(function (x) { return !done[x.id]; })); FT._changed();
+      if (failed.length) { FT.toast(es ? '⚠️ No pude corregir «' + failed[0] + '». Sigue pendiente.' : '⚠️ I could not correct "' + failed[0] + '". It stays pending.'); return true; }
       FT.toast('✅ ' + (made ? (es ? made + ' cuenta(s) en tu hogar. ' : made + ' account(s) in your household. ') : '') + (fixed ? (es ? 'Corrección enviada.' : 'Correction sent.') : ''));
       try { onDone && onDone(); } catch (e) {}
       return false;
     }
   });
+  if (conn && !ready) {
+    var again = function () { try { if (FT.partnerFresh() && FT._stack.length) { FT.closeTop(); FT.jointPendingSheet(onDone); } } catch (e) {} };
+    try { Promise.resolve(FT.syncPartner()).then(again, again); } catch (e) {}
+  }
+  return ov;
 };
 /** Mis cheques (mes actual y anterior) con parte del hogar sin asignar a ninguna cuenta. */
 FT.hogarUnassigned = function () {
@@ -2278,9 +2291,9 @@ FT._applyIncomingEdit = function (e) {
     if (e.op === 'acctfix') {
       var fixAmt = parseFloat(e.amount), fixWhy = String(e.reason == null ? '' : e.reason).slice(0, 60);
       if (!isFinite(fixAmt) || fixAmt < 0 || fixAmt > 1e9 || typeof e.acctId !== 'string' || !e.acctId) return { status: 'failed', reason: 'op' };
-      var fr = FT.adjustAccountBalance(e.acctId, fixAmt, fixWhy || (FT.lang === 'es' ? 'Corrección de tu pareja' : 'Correction from your partner'), { by: e.by, editId: e.id, onlyHogar: true });
+      var fixApart = FT.accountEarmarked(e.acctId) || 0, fr = FT.adjustAccountBalance(e.acctId, +(fixAmt + fixApart).toFixed(2), fixWhy || (FT.lang === 'es' ? 'Corrección de tu pareja' : 'Correction from your partner'), { by: e.by, editId: e.id, onlyHogar: true });
       if (!fr.ok) return { status: 'failed', reason: fr.reason };
-      return { status: 'ok', notice: { kind: 'acctfix', by: e.by, editId: e.id, acctName: fr.name, from: fr.from, to: fr.to, why: fixWhy } };
+      return { status: 'ok', notice: { kind: 'acctfix', by: e.by, editId: e.id, acctName: fr.name, from: +(fr.from - fixApart).toFixed(2), to: fixAmt, why: fixWhy } };
     }
     return { status: 'failed', reason: 'op' };
   } catch (err) { return { status: 'failed', reason: 'error' }; }
@@ -4825,6 +4838,7 @@ FT.syncPartner = function () {
           FT.saveServicios(Object.keys(byIdServ).map(function (k) { return byIdServ[k]; }));
         } catch (e) {}
       }
+      FT.set('ft_partner_synced_at', Date.now());
       if (nd.checking) { try { FT.set(K.partnerChecking, (Array.isArray(nd.checking) ? nd.checking : [nd.checking]).filter(function (c) { return c && c.hogar; })); } catch (e) {} }
 
       FT._changed();
@@ -7216,6 +7230,7 @@ FT._bcParse = function (result) {
     if (!BC_TYPES[t]) t = 'cuenta';
     var nm = FT._bcClean(x.name);
     var joint = x.joint === true || /\b(joint|conjunt[ao]s?|compartid[ao]s?|shared)\b/i.test(String(x.name || ''));
+    if (t !== 'cuenta' && t !== 'ahorro') joint = false;
     var g = (FT._bcKey(nm) || ('x' + (++_bcSeq))) + (t === 'tarjeta' ? '|t' : '');
     var vs = [];
     if (Array.isArray(x.vaults) && (t === 'ahorro' || t === 'cuenta')) x.vaults.forEach(function (v) {
@@ -7343,10 +7358,10 @@ FT.balanceCapture = function (onDone, opts) {
   function jointRowHtml(r, conn, pnm) {
     if (!r.j || !conn) return '';
     var m = FT.jointMatch(r.n); r._m = m || null; if (!m) return '<div class="bc-card bc-priv" style="margin:8px 0 0">' + (es ? 'No está en el hogar: se agregará como conjunta.' : 'Not in the household: it will be added as joint.') + '</div>';
-    if (!r.jd) r.jd = 'keep';
+    if (!r.jd && m.exact) r.jd = 'keep';
     var who = m.mine ? (es ? 'tú' : 'you') : _escH(pnm), nm = 'jd' + r.id;
     function opt(v, t, sm) { return '<label class="bc-opt' + (r.jd === v ? ' on' : '') + '"><input type="radio" name="' + nm + '" data-k="jd" value="' + v + '"' + (r.jd === v ? ' checked' : '') + '><span>' + t + (sm ? '<small>' + sm + '</small>' : '') + '</span></label>'; }
-    return '<div class="bc-card bc-warn" style="margin:8px 0 0">⚠️ <b>' + (es ? 'Ya está en tu hogar' : 'Already in your household') + '</b>: ' + (es ? 'la puso ' : 'added by ') + who + (m.acct.jointSince ? (es ? ' el ' : ' on ') + FT.date(String(m.acct.jointSince).slice(0, 10)) : '') + (es ? ' con ' : ' with ') + FT.money(parseFloat(m.acct.amount) || 0, { cents: true }) + '. ' + (es ? 'No se agrega otra vez.' : 'It will not be added again.') + '</div>' +
+    return '<div class="bc-card bc-warn" style="margin:8px 0 0">⚠️ <b>' + (m.exact ? (es ? 'Ya está en tu hogar' : 'Already in your household') : (es ? 'Se parece a «' + _escH(m.acct.name || '') + '», que ya está en tu hogar' : 'Looks like "' + _escH(m.acct.name || '') + '", already in your household')) + '</b>: ' + (es ? 'la puso ' : 'added by ') + who + (m.acct.jointSince ? (es ? ' el ' : ' on ') + FT.date(String(m.acct.jointSince).slice(0, 10)) : '') + (es ? ' con ' : ' with ') + FT.money(parseFloat(m.acct.amount) || 0, { cents: true }) + '. ' + (es ? 'No se agrega otra vez.' : 'It will not be added again.') + '</div>' +
       opt('keep', es ? 'Dejar la del hogar' : 'Keep the household one', es ? 'Recomendado.' : 'Recommended.') +
       opt('fix', es ? 'Corregir su saldo a ' + FT.money(r.a, { cents: true }) : 'Correct its balance to ' + FT.money(r.a, { cents: true }), es ? 'Queda en la bitácora con el motivo.' : 'It is logged with the reason.') +
       (r.jd === 'fix' ? '<select class="bc-why" data-k="jr">' + FT.jointReasons().map(function (x) { return '<option value="' + _escH(x) + '"' + (r.jr === x ? ' selected' : '') + '>' + _escH(x) + '</option>'; }).join('') + '</select>' : '') +
@@ -7369,7 +7384,7 @@ FT.balanceCapture = function (onDone, opts) {
           '</select><button type="button" class="x" data-rm="' + r.id + '" aria-label="' + (es ? 'Quitar' : 'Remove') + '">✕</button></div>' +
           (r.p ? '<div class="bc-sub">' + (es ? 'Dentro de «' : 'Inside "') + _escH(r.p) + (es ? '»' : '"') + '</div>' : '') +
           '<div class="f"><input class="n" data-k="n" type="text" value="' + _escH(r.n) + '" placeholder="' + (es ? 'Nombre' : 'Name') + '"><input class="a" data-k="a" type="text" inputmode="decimal" value="' + _escH(String(r.a)) + '"></div>' +
-          '<label class="bc-j"><input type="checkbox" data-k="j"' + (r.j ? ' checked' : '') + '> 👥 ' + (es ? 'Cuenta conjunta' : 'Joint account') + '</label>' + jointRowHtml(r, conn, pnm) + '</div>';
+          (({ cuenta: 1, ahorro: 1, libre: 1, emerg: 1 })[r.t] ? '<label class="bc-j"><input type="checkbox" data-k="j"' + (r.j ? ' checked' : '') + '> 👥 ' + (es ? 'Cuenta conjunta' : 'Joint account') + '</label>' + jointRowHtml(r, conn, pnm) : '') + '</div>';
       }).join('');
   }
   var ov = FT.modal({
@@ -7383,8 +7398,12 @@ FT.balanceCapture = function (onDone, opts) {
         return true;
       }
       if (st.phase === 'review') {
-        var fixed = 0;
-        st.rows.forEach(function (r) { if (r.j && r._m && r.jd === 'fix') { var fr = FT.jointFix(r._m, r.a, r.jr || FT.jointReasons()[0]); if (fr && fr.ok) fixed++; } });
+        var unres = st.rows.filter(function (r) { return r.j && r._m && !r.jd; });
+        if (unres.length) { FT.toast(es ? 'Elige qué hacer con «' + unres[0].n + '»' : 'Choose what to do with "' + unres[0].n + '"'); return true; }
+        var failedFix = [];
+        st.rows.forEach(function (r) { if (r.j && r._m && r.jd === 'fix' && !r.fixed) { var fr = FT.jointFix(r._m, r.a, r.jr || FT.jointReasons()[0]); if (fr && fr.ok) r.fixed = true; else failedFix.push(r.n); } });
+        if (failedFix.length) { FT.toast(es ? '⚠️ No pude corregir «' + failedFix[0] + '». Revisa el monto o quítala.' : '⚠️ I could not correct "' + failedFix[0] + '". Check the amount or remove it.'); return true; }
+        var fixed = st.rows.filter(function (r) { return r.fixed; }).length;
         var rows = st.rows.filter(function (r) { return !(r.j && r._m && (r.jd === 'keep' || r.jd === 'fix')); }).filter(function (r) { return r.a > 0 || String(r.n).trim(); }).map(function (r) { return { t: r.t, n: String(r.n || '').trim(), a: r.a, j: !!r.j, p: r.p || '', g: r.g || '' }; });
         if (!rows.length && fixed) { FT.toast(es ? '✅ Corrección enviada' : '✅ Correction sent'); return false; }
         if (!rows.length) { FT.toast(es ? 'Agrega al menos una cuenta con su saldo' : 'Add at least one account with its balance'); return true; }
@@ -7404,9 +7423,9 @@ FT.balanceCapture = function (onDone, opts) {
         body.oninput = function (e) {
           var el = e.target, row = el.closest && el.closest('.bc-row'); if (!row) return;
           var id = +row.getAttribute('data-i'), k = el.getAttribute('data-k');
-          st.rows.forEach(function (r) { if (r.id === id) { if (k === 'a') { var v = FT._bcNum(el.value, cop); r.a = isFinite(v) && v >= 0 ? v : 0; } else if (k === 'j') r.j = !!el.checked; else r[k] = el.value; } });
+          st.rows.forEach(function (r) { if (r.id === id) { if (k === 'a') { var v = FT._bcNum(el.value, cop); r.a = isFinite(v) && v >= 0 ? v : 0; } else if (k === 'j') r.j = !!el.checked; else { r[k] = el.value; if (k === 't' && !({ cuenta: 1, ahorro: 1, libre: 1, emerg: 1 })[r.t]) r.j = false; } } });
         };
-        body.onchange = function (e) { var kk = e.target.getAttribute && e.target.getAttribute('data-k'); if (/^(t|j|jd|jr)$/.test(kk || '')) { body.oninput(e); if (kk === 'j' || kk === 'jd') showReview(); } };
+        body.onchange = function (e) { var kk = e.target.getAttribute && e.target.getAttribute('data-k'); if (/^(t|j|jd|jr)$/.test(kk || '')) { body.oninput(e); if (kk === 'j' || kk === 'jd' || kk === 't') showReview(); } };
         body.onclick = function (e) {
           var b = e.target.closest && e.target.closest('[data-rm]'); if (!b) return;
           var id = +b.getAttribute('data-rm'); st.rows = st.rows.filter(function (r) { return r.id !== id; }); showReview();

@@ -2,7 +2,7 @@
 module.exports = async function (t, lib) {
   var partnerAccts = [{ id: 'pj1', name: 'Joint Checking', amount: 874.25, hogar: true, jointBy: 'Sofi', jointSince: '2026-11-03T10:00:00.000Z' }];
   var mine = [{ id: 'mj1', name: 'Casa', amount: 10, hogar: true }, { id: 'pp1', name: 'Mi cuenta', amount: 500, hogar: false }];
-  var seed = { hogar: true, ls: { ft_checking_balance: mine, ft_partner_checking: partnerAccts, profile_sofi_test_com: { name: 'Sofi', email: 'sofi@test.com', income: 3000, needs: 0, wants: 0, savings: 0, data: {} }, ft_data: { transactions: [], emergency: 0 } } };
+  var seed = { hogar: true, ls: { ft_partner_synced_at: Date.now(), ft_checking_balance: mine, ft_partner_checking: partnerAccts, profile_sofi_test_com: { name: 'Sofi', email: 'sofi@test.com', income: 3000, needs: 0, wants: 0, savings: 0, data: {} }, ft_data: { transactions: [], emergency: 0 } } };
   var r = await lib.load('/dashboard.html', seed);
   var w = r.w, d = r.d, FT = w.FT;
   var last = function (sel) { var l = d.querySelectorAll(sel); return l[l.length - 1] || null; };
@@ -120,6 +120,52 @@ module.exports = async function (t, lib) {
   var nAcc = FT.checking().length;
   lib.click(w, save());
   t.check('al guardar una repetida no la agrega de golpe: pregunta primero', FT.checking().length === nAcc);
+  while (FT._stack.length) FT.closeTop();
+
+  // ── correcciones de la revision independiente ──
+  // 1. el nombre de la cuenta de mi pareja no puede ejecutar codigo
+  FT.openCorregirConjunta({ id: 'xss', name: '<img src=x onerror=window.__pwn=1>', amount: 5, hogar: true });
+  var ttl = last('.ft-modal-box');
+  t.check('un nombre de cuenta con codigo no se ejecuta en el titulo de corregir', !ttl.querySelector('img') && !w.__pwn && /&lt;img|<img/.test(ttl.innerHTML.replace(/&lt;/g, '<')) );
+  FT.closeTop();
+  // 2. lo que ve mi pareja es el saldo libre: la correccion se aplica como libre, sin romper lo apartado
+  var accts0 = FT.checking(); accts0.push({ id: 'mj2', name: 'Con fondo', amount: 1000, hogar: true }); FT.saveChecking(accts0);
+  var origEar = FT.accountEarmarked; FT.accountEarmarked = function (id) { return String(id) === 'mj2' ? 500 : origEar.apply(FT, arguments); };
+  FT.processIncomingEdits([{ id: 'he_e1', op: 'acctfix', acctId: 'mj2', amount: 1200, reason: 'Error de dedo', by: 'Sofi', at: new Date().toISOString() }]);
+  var mj2 = FT.checking().find(function (a) { return a.id === 'mj2'; }), nt2 = FT.hogarNotices().find(function (n) { return n.editId === 'he_e1'; });
+  t.check('con fondos vinculados la correccion cambia el libre a lo que ella vio (1000 a 1200), no recorta', mj2.amount === 1200 && nt2 && nt2.from === 1000 && nt2.to === 1200, JSON.stringify([mj2.amount, nt2]));
+  FT.accountEarmarked = origEar;
+  // 3. una tarjeta, inversion o efectivo nunca es conjunta
+  var pj = FT._bcParse({ accounts: [{ name: 'Joint Visa', balance: 300, type: 'tarjeta', joint: true }, { name: 'Joint Savings', balance: 10, type: 'ahorro', joint: true }] });
+  t.check('una tarjeta con la palabra joint no se marca conjunta (seria dinero en vez de deuda)', pj[0].j === false && pj[1].j === true);
+  // 5. datos viejos de mi pareja: no se compara a ciegas
+  var staleLs = { ft_partner_synced_at: Date.now() - 3 * 3600000, ft_partner_checking: partnerAccts, profile_sofi_test_com: { name: 'Sofi', email: 'sofi@test.com', income: 3000, data: {} }, ft_checking_balance: [], ft_data: { transactions: [], emergency: 0 } };
+  var rs = await lib.load('/dashboard.html', { hogar: true, ls: staleLs });
+  rs.w.FT.addJointPending([{ name: 'Joint Checking', amount: 880 }]); rs.w.FT.jointPendingSheet();
+  var bsx = rs.d.querySelectorAll('.ft-modal-box'); bsx = bsx[bsx.length - 1];
+  t.check('con datos de mi pareja de hace horas no compara: avisa y no agrega', /Aún no puedo ver/.test(bsx.textContent) && !bsx.querySelector('input[type=radio]') && rs.w.FT.partnerFresh() === false);
+  rs.close();
+  // 6. un nombre que solo se parece no se descarta solo
+  FT.addJointPending([{ name: 'Joint Checking Banco Uno', amount: 77 }]);
+  FT.jointPendingSheet();
+  var bn = last('.ft-modal-box');
+  t.check('un nombre parecido sale como "parecida" y no trae nada elegido', /parecida/.test(bn.textContent) && !bn.querySelector('input[type=radio]:checked'));
+  var pend0 = FT.jointPending().length;
+  lib.click(w, save());
+  t.check('si no elige, no se guarda ni se descarta: pide elegir', /Elige qué hacer/.test(d.body.textContent) === true || FT.jointPending().length === pend0);
+  t.check('y sigue pendiente', FT.jointPending().length === pend0 && FT._stack.length > 0);
+  var ko = last('.ft-modal-box').querySelector('input[value=other]'); ko.checked = true; ko.dispatchEvent(new w.Event('change', { bubbles: true }));
+  lib.click(w, save());
+  t.check('al elegir "es otra cuenta" si se agrega', FT.hogarJointAccounts().some(function (a) { return a.name === 'Joint Checking Banco Uno'; }) && FT.jointPending().length === pend0 - 1);
+  // 4. una correccion que falla no se pierde
+  FT.addJointPending([{ name: 'Casa', amount: 5 }]);
+  var origFix = FT.jointFix; FT.jointFix = function () { return { ok: false }; };
+  FT.jointPendingSheet();
+  var kb = last('.ft-modal-box').querySelector('input[value=mine]'); kb.checked = true; kb.dispatchEvent(new w.Event('change', { bubbles: true }));
+  var pend1 = FT.jointPending().length;
+  lib.click(w, save());
+  FT.jointFix = origFix;
+  t.check('si la correccion falla la fila sigue pendiente y no se da por hecha', FT.jointPending().length === pend1 && FT._stack.length > 0);
   while (FT._stack.length) FT.closeTop();
 
   // ── captura con hogar conectado: avisa en la fila ──

@@ -510,7 +510,7 @@ function captureBalancesLogin() {
       var dup = nm && before.some(function (r) { return String(r.n || '').trim().toLowerCase() === nm && String(r.a) === amt && String(r.p || '') === String(x.p || ''); });
       if (dup) return;
       var row = mkRow(kind);
-      row.n = x.n; row.a = amt; if (x.j) row.j = true; if (x.p) row.p = x.p;
+      row.n = x.n; row.a = amt; if (x.j && /^(cuenta|ahorro|libre|emerg)$/.test(kind)) row.j = true; if (x.p) row.p = x.p;
       W.rows.push(row); added++;
     });
     W.balSkipped = false;
@@ -651,7 +651,7 @@ function doFinishSetup() {
     anyRow = true;
     var nm = (r.n || '').trim() || (es ? K.es : K.en);
     // Una cuenta conjunta NO entra a tu dinero personal: espera a que conectes tu hogar y ahi se compara con la de tu pareja.
-    if (r.j) { jp.push({ name: nm, amount: amt, p: r.p || '' }); return; }
+    if (r.j && /^(cuenta|cheques|ahorro|libre|emerg)$/.test(r.k)) { jp.push({ name: nm, amount: amt, p: r.p || '' }); return; }
     var note = (es ? 'Saldo inicial: ' : 'Starting balance: ') + nm;
     if (r.k === 'cheques' || r.k === 'cuenta') accts.push({ id: rid('chk_'), name: nm, amount: amt, hogar: false, kind: 'checking', updatedAt: hoy });
     else if (r.k === 'efectivo') accts.push({ id: rid('chk_'), name: nm, amount: amt, hogar: false, kind: 'cash', updatedAt: hoy });
