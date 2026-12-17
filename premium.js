@@ -225,10 +225,12 @@ FT.userName = function () { var u = FT._user || FT.loadUser() || {}; return u.na
 FT.hogar = function () { return FT.get(K.hogar, {}) || {}; };
 FT.saveHogar = function (h) { FT.set(K.hogar, h); FT._changed(); };
 /** % del cheque que va al hogar (necesidades + ahorro del hogar). SIN hogar conectado es 0: todo el cheque es tuyo (antes se apartaba el 60% como "del hogar" aunque no hubiera hogar). Un 0 escrito se respeta (el `|| 50` lo convertia en 50). */
+FT.hogarPayPct = function (h) { h = h || FT.hogar(); var p = parseFloat(h.payPctHogar); return isFinite(p) ? p : 50; };
+FT.hogarSavePct = function (h) { h = h || FT.hogar(); var v = parseFloat(h.saveHogarPct); return isFinite(v) ? v : 10; };
 FT.hogarTotalPct = function () {
   if (!FT.hogarConnected()) return 0;
-  var h = FT.hogar(), p = parseFloat(h.payPctHogar), v = parseFloat(h.saveHogarPct);
-  return Math.min(100, Math.max(0, (isFinite(p) ? p : 50) + (isFinite(v) ? v : 10)));
+  var h = FT.hogar();
+  return Math.min(100, Math.max(0, FT.hogarPayPct(h) + FT.hogarSavePct(h)));
 };
 FT.hogarConnected = function () { var h = FT.hogar(); return h.connected === true && !h.manuallyLeft; };
 /** Perfil cacheado de la pareja (income/needs/wants/savings + su `data`) —
@@ -246,7 +248,7 @@ FT.partnerProfile = function () {
 FT.personalPct = function () {
   if (!FT.hogarConnected()) return 100;
   var h = FT.hogar();
-  return 100 - (parseFloat(h.payPctHogar) || 50) - (parseFloat(h.saveHogarPct) || 10);
+  return 100 - (FT.hogarPayPct(h)) - (FT.hogarSavePct(h));
 };
 
 /* ── deudas ── */
@@ -1725,6 +1727,7 @@ FT.applyBackup = function (backup) {
  *  Único sobreviviente a propósito: K.lang (preferencia de idioma del
  *  dispositivo, no un dato financiero). K.hogar se trata aparte abajo. */
 FT.clearAllData = function () {
+  try { localStorage.removeItem('ft_autochq_first'); localStorage.removeItem('ft_autochq_notice'); } catch (e) {}
   // CAUSA RAÍZ #6, la más profunda de todas: hasta ahora "Borrar todo" solo
   // limpiaba ESTE dispositivo -- pero FT.pushProfileToGAS() (que corre solo
   // en cada cambio) ya había subido deudas/metas/fondos a Sheets, keyed por
@@ -2517,8 +2520,9 @@ FT._rpCss = function () {
 FT.repartoMount = function (el, o) {
   FT._rpCss();
   var es = FT.lang === 'es';
-  var st = { hp: o.hogar ? Math.max(0, Math.min(95, parseFloat(o.hp) || 0)) : 0, sp: Math.max(0, Math.min(50, parseFloat(o.sp) || 0)), a: !!o.a, lastSp: (parseFloat(o.sp) > 0 ? parseFloat(o.sp) : 20) };
-  var pay0 = parseFloat(o.pay) || 50, save0 = parseFloat(o.save) || 10;   // proporcion actual entre necesidades y ahorro del hogar
+  var st = { hp: o.hogar ? Math.max(0, Math.min(99, parseFloat(o.hp) || 0)) : 0, sp: Math.max(0, Math.min(50, parseFloat(o.sp) || 0)), a: !!o.a, lastSp: (parseFloat(o.sp) > 0 ? parseFloat(o.sp) : 20) };
+  var pay0 = isFinite(parseFloat(o.pay)) ? parseFloat(o.pay) : 50, save0 = isFinite(parseFloat(o.save)) ? parseFloat(o.save) : 10;   // proporcion actual entre necesidades y ahorro del hogar
+  if (pay0 + save0 <= 0) { pay0 = 50; save0 = 10; }
   var freqTxt = { weekly: es ? 'cada semana' : 'every week', biweekly: es ? 'cada 15 días' : 'every 2 weeks', monthly: es ? 'cada mes' : 'every month' }[o.freq] || (es ? 'cada pago' : 'each payday');
   function pf(n) { return String(Math.round(n * 100) / 100); }
   function parts() { var h = o.c * st.hp / 100, p = o.c - h, s = p * st.sp / 100; return { h: h, s: s, f: p - s }; }
@@ -2557,8 +2561,8 @@ FT.repartoMount = function (el, o) {
       var n = parseFloat(String(i.value).replace(',', '.'));
       if (!isFinite(n)) n = cur;
       if (k === 'sp') st.sp = Math.max(0, Math.min(50, n));
-      else if (k === 'hp') st.hp = Math.max(5, Math.min(95, n));
-      else { var s2 = split(); var nw = k === 'pay' ? n + s2.save : s2.pay + n; st.hp = Math.max(5, Math.min(95, nw)); pay0 = k === 'pay' ? Math.max(0.01, n) : s2.pay || pay0; save0 = k === 'save' ? Math.max(0.01, n) : s2.save || save0; }
+      else if (k === 'hp') st.hp = Math.max(0, Math.min(99, n));
+      else { var s2 = split(); var nw = k === 'pay' ? n + s2.save : s2.pay + n; st.hp = Math.max(0, Math.min(99, nw)); pay0 = k === 'pay' ? n : s2.pay; save0 = k === 'save' ? n : s2.save; if (pay0 + save0 <= 0) { pay0 = 50; save0 = 10; } }
       if (st.sp > 0) st.lastSp = st.sp;
       var b = document.createElement('b'); b.setAttribute('data-v', k); i.replaceWith(b); draw();
     }
@@ -2573,7 +2577,7 @@ FT.saveReparto = function (v) {
   var sp = Math.max(0, Math.min(50, parseFloat(v.sp) || 0));
   var n0 = u.needsPct != null ? parseFloat(u.needsPct) : 50, w0 = u.wantsPct != null ? parseFloat(u.wantsPct) : 30, rest = 100 - sp;
   var np = (n0 + w0) > 0 ? Math.round(rest * n0 / (n0 + w0) * 10) / 10 : rest, wp = Math.round((rest - np) * 10) / 10;
-  var hp = conn ? Math.max(0, Math.min(95, parseFloat(v.hp) || 0)) : 0;
+  var hp = conn ? Math.max(0, Math.min(99, parseFloat(v.hp) || 0)) : 0;
   var base = conn ? income * (100 - hp) / 100 : income;
   u.savingsPct = sp; u.needsPct = np; u.wantsPct = wp; u.payAuto = !!v.a;
   u.needs = Math.round(base * np / 100); u.wants = Math.round(base * wp / 100); u.savings = Math.round(base * sp / 100);
@@ -2584,7 +2588,7 @@ FT.saveReparto = function (v) {
 FT.openReparto = function (o) {
   o = o || {};
   var es = FT.lang === 'es', u = FT.user(), conn = FT.hogarConnected(), h = FT.hogar(), ctl = null;
-  var pay = isFinite(parseFloat(h.payPctHogar)) ? parseFloat(h.payPctHogar) : 50, save = isFinite(parseFloat(h.saveHogarPct)) ? parseFloat(h.saveHogarPct) : 10;
+  var pay = FT.hogarPayPct(h), save = FT.hogarSavePct(h);
   var ov = FT.modal({
     title: '⚖️ ' + (es ? 'Reparto de mi cheque' : 'Split my paycheck'),
     html: '<div id="rpMount"></div><p class="rp-hint" style="margin-top:0">' + (es ? 'Un solo lugar para cambiarlo. Se aplica a tus próximos cheques; los que ya anotaste no cambian.' : 'One place to change it. It applies to your next paychecks; the ones already logged do not change.') + '</p>',
@@ -2610,7 +2614,7 @@ FT.autoChequeNotice = function () {
 FT.dismissAutoNotice = function () { var n = FT.get('ft_autochq_notice', null); if (n) { n.dismissed = true; FT.set('ft_autochq_notice', n); } };
 /** Deshace los cheques del aviso (ingreso, ahorro automatico y reparto a fondos) y apaga el registro automatico para que no vuelvan a anotarse solos. */
 FT.undoAutoCheque = function () {
-  var n = FT.get('ft_autochq_notice', null); if (!n || n.dismissed) return false;
+  var n = FT.autoChequeNotice(); if (!n) return false;
   (n.ids || []).forEach(function (id) {
     var row = FT.cheques().find(function (c) { return String(c.id) === String(id); }); if (!row) return;
     [row.autoSavId].concat(row.repIds || []).forEach(function (x) { if (x) FT.deleteTx(x); });
@@ -7097,7 +7101,7 @@ FT.buildHogarContext = function () {
   });
   var top = Object.keys(byCat).map(function (c) { return { c: c, a: byCat[c] }; }).sort(function (a, b) { return b.a - a.a; }).slice(0, 6);
   var myInc = parseFloat(u.income) || 0, hisInc = pp ? (parseFloat(pp.income) || 0) : 0;
-  var pctHogar = (parseFloat(h.payPctHogar) || 50) + (parseFloat(h.saveHogarPct) || 10);
+  var pctHogar = (FT.hogarPayPct(h)) + (FT.hogarSavePct(h));
   var budget = (myInc + hisInc) * pctHogar / 100;
   var myAport = myInc * pctHogar / 100, hisAport = hisInc * pctHogar / 100;
   var L = [];

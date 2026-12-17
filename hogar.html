@@ -300,7 +300,7 @@ function renderDashboard(hogar) {
   // entero. Ahora el número grande es el presupuesto REAL (ese %), y cada
   // integrante muestra lo que aporta él con ese mismo %, no su sueldo
   // completo.
-  var payPctHero = parseFloat(hogar.payPctHogar) || 50, savePctHero = parseFloat(hogar.saveHogarPct) || 10;
+  var payPctHero = FT.hogarPayPct(hogar), savePctHero = FT.hogarSavePct(hogar);
   var hogarPctTotal = payPctHero + savePctHero;
   var hogarBudgetHero = calc.total * hogarPctTotal / 100;
   var myBudgetHero = calc.myIncome * hogarPctTotal / 100, partnerBudgetHero = calc.partnerIncome * hogarPctTotal / 100;
@@ -1034,7 +1034,7 @@ function registrarEnPresupuesto(monto, desc, checkingAccountId) {
 /* ── TAB DEPÓSITOS ── */
 function tabDepositos() {
   var L = es(), hogar = FT.hogar(), pp = FT.partnerProfile();
-  var hogarPctChk = (parseFloat(hogar.payPctHogar) || 50) + (parseFloat(hogar.saveHogarPct) || 10);
+  var hogarPctChk = (FT.hogarPayPct(hogar)) + (FT.hogarSavePct(hogar));
   var mesKey = FT.todayISO().slice(0, 7);
   var myTxs = (FT.data().transactions || []).filter(function (t) { return t.type === 'ingreso' && t.incomeKind === 'cheque' && String(t.date || '').startsWith(mesKey); })
     .map(function (t) { return { id: t.id, amount: parseFloat(t.amount) || 0, date: t.date, mine: true }; });
@@ -1110,7 +1110,7 @@ function tabGastos() {
 /* ── TAB DISTRIBUCIÓN ── */
 function tabDistribucion(calc, partnerName) {
   var L = es(), hogar = FT.hogar();
-  var payPct = parseFloat(hogar.payPctHogar) || 50, savePct = parseFloat(hogar.saveHogarPct) || 10, personalPct = 100 - payPct - savePct;
+  var payPct = FT.hogarPayPct(hogar), savePct = FT.hogarSavePct(hogar), personalPct = 100 - payPct - savePct;
   var myFreq = FT.user().payFreq || hogar.myPayFreq || 'weekly', partFreq = hogar.partPayFreq || 'biweekly';
   var freqLabel = { weekly: L ? 'Semanal' : 'Weekly', biweekly: L ? 'Quincenal' : 'Biweekly', monthly: L ? 'Mensual' : 'Monthly' };
   var checksPerMonth = function (f) { return f === 'weekly' ? 4 : f === 'biweekly' ? 2 : 1; };
@@ -1179,8 +1179,9 @@ function updateDistPreview() {
 }
 function saveDistConfig() {
   var h = FT.hogar();
-  h.payPctHogar = parseInt(document.getElementById('paySlider').value, 10) || 50;
-  h.saveHogarPct = parseInt(document.getElementById('saveSlider').value, 10) || 10;
+  var pv = parseInt(document.getElementById('paySlider').value, 10), sv = parseInt(document.getElementById('saveSlider').value, 10);
+  h.payPctHogar = isFinite(pv) ? pv : 50;
+  h.saveHogarPct = isFinite(sv) ? sv : 10;
   h.myPayFreq = document.getElementById('myFreqSel').value;
   h.partPayFreq = document.getElementById('partFreqSel').value;
   FT.saveHogar(h);
@@ -1347,7 +1348,7 @@ function tabInversiones() {
 /* ── TAB GUÍA ── */
 function tabGuia(calc, partnerName) {
   var L = es(), hogar = FT.hogar();
-  var payPct = parseFloat(hogar.payPctHogar) || 50, savePct = parseFloat(hogar.saveHogarPct) || 10, persPct = 100 - payPct - savePct;
+  var payPct = FT.hogarPayPct(hogar), savePct = FT.hogarSavePct(hogar), persPct = 100 - payPct - savePct;
   var freq = FT.user().payFreq || hogar.myPayFreq || 'weekly';
   var freqLabel = { weekly: L ? 'semanal' : 'weekly', biweekly: L ? 'quincenal' : 'bi-weekly', monthly: L ? 'mensual' : 'monthly' }[freq];
   var checksPerMonth = freq === 'weekly' ? 4 : freq === 'biweekly' ? 2 : 1;

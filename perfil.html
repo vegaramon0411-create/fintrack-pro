@@ -150,7 +150,7 @@ function buildRecentActivity() {
 /* ── PLAN DE PRESUPUESTO ── */
 function getPlanBase() {
   var hogar = FT.hogar(), hogarConn = FT.hogarConnected();
-  var persPct = hogarConn ? (100 - (parseFloat(hogar.payPctHogar) || 50) - (parseFloat(hogar.saveHogarPct) || 10)) : 100;
+  var persPct = hogarConn ? (100 - (FT.hogarPayPct(hogar)) - (FT.hogarSavePct(hogar))) : 100;
   var income = FT.user().income || 0;
   return hogarConn ? income * persPct / 100 : income;
 }
@@ -327,7 +327,7 @@ function render() {
 
   var freq = u.payFreq || 'weekly', payDay = u.payDay || 'thursday', payAuto = u.payAuto || false, inc = u.income || 0;
   var hogar = FT.hogar(), hogarConn = FT.hogarConnected();
-  var payPct = hogarConn ? (parseFloat(hogar.payPctHogar) || 50) : 50, savPct = hogarConn ? (parseFloat(hogar.saveHogarPct) || 10) : 10;
+  var payPct = hogarConn ? (FT.hogarPayPct(hogar)) : 50, savPct = hogarConn ? (FT.hogarSavePct(hogar)) : 10;
   var totHogarPct = payPct + savPct, persPct = 100 - totHogarPct;
   var checks = freq === 'weekly' ? 4 : freq === 'biweekly' ? 2 : 1;
   var perCheck = inc * totHogarPct / 100 / checks, personal = inc * persPct / 100 / checks;

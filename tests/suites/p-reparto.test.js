@@ -96,6 +96,39 @@ module.exports = async function (t, lib) {
   t.check('Avanzado muestra necesidades y ahorro del hogar', box.querySelector('#rpAdv').classList.contains('show') && /Del hogar: necesidades/.test(box.textContent));
   r.close && r.close();
 
+
+  // ── revision independiente: un 0 escrito se respeta en todos lados ──
+  r = await lib.load('/dashboard.html', { hogar: true, ls: { ft_hogar: { connected: true, partnerName: 'Sofi', partnerEmail: 'sofi@test.com', mode: '5050', payPctHogar: 50, saveHogarPct: 0 }, ft_user: { name: 'Ramon Vega', email: 'ramon@test.com', lang: 'es', currency: 'USD', income: 3000, payFreq: 'biweekly', savingsPct: 20, needsPct: 50, wantsPct: 30 } } });
+  w = r.w; d = r.d; FT = w.FT;
+  last = function (sel) { var l = d.querySelectorAll(sel); return l[l.length - 1] || null; };
+  t.check('un ahorro del hogar en 0 se lee como 0 (no como 10)', FT.hogarSavePct() === 0 && FT.hogarTotalPct() === 50 && FT.personalPct() === 50, FT.hogarSavePct() + '/' + FT.hogarTotalPct() + '/' + FT.personalPct());
+  FT.openReparto({}); box = last('.ft-modal-box');
+  lib.click(w, last('.ft-modal-foot [data-save]'));
+  t.check('abrir la hoja y guardar sin tocar NO cambia el 50/0 del hogar', FT.hogar().payPctHogar === 50 && FT.hogar().saveHogarPct === 0, FT.hogar().payPctHogar + '/' + FT.hogar().saveHogarPct);
+  FT.openReparto({}); box = last('.ft-modal-box'); lib.click(w, box.querySelector('[data-adv]'));
+  lib.click(w, box.querySelector('[data-ed=pay]')); pin = box.querySelector('input.rp-pin'); pin.value = '40'; pin.dispatchEvent(new w.Event('blur'));
+  lib.click(w, box.querySelector('[data-ed=save]')); pin = box.querySelector('input.rp-pin'); pin.value = '0'; pin.dispatchEvent(new w.Event('blur'));
+  lib.click(w, last('.ft-modal-foot [data-save]'));
+  t.check('escribir 0 en el ahorro del hogar se guarda como 0', FT.hogar().payPctHogar === 40 && FT.hogar().saveHogarPct === 0, FT.hogar().payPctHogar + '/' + FT.hogar().saveHogarPct);
+  t.check('un cheque con ese reparto aparta 40% al hogar (no 50%)', Math.abs(FT.hogarTotalPct() - 40) < 0.01);
+  FT.openReparto({}); box = last('.ft-modal-box');
+  t.check('al reabrir la hoja muestra lo guardado', box.textContent.indexOf('40%') > -1 && box.textContent.indexOf('$600') > -1);
+  // un hogar guardado en 99% no se recorta a 95 al guardar
+  FT.saveHogar(Object.assign(FT.hogar(), { payPctHogar: 90, saveHogarPct: 9 }));
+  FT.openReparto({}); box = last('.ft-modal-box'); lib.click(w, last('.ft-modal-foot [data-save]'));
+  t.check('un % alto del hogar no se recorta en silencio al guardar', Math.abs(FT.hogarTotalPct() - 99) < 0.05, FT.hogarTotalPct());
+  r.close && r.close();
+
+  // ── Ver reparto no pierde el Deshacer; Borrar todo reinicia el aviso ──
+  r = await lib.load('/dashboard.html', { ls: { ft_user: Object.assign({ name: 'Ramon Vega', email: 'ramon@test.com', lang: 'es', currency: 'USD' }, autoUser) } });
+  await lib.sleep(400); w = r.w; FT = w.FT;
+  w.autoVer();
+  t.check('abrir "Ver reparto" deja el aviso (se puede seguir deshaciendo)', !!FT.autoChequeNotice());
+  FT.closeTop();
+  FT.set('ft_autochq_notice', Object.assign(FT.get('ft_autochq_notice', {}), { at: new Date(Date.now() - 9 * 86400000).toISOString() }));
+  t.check('pasados 7 dias ya no se puede deshacer', FT.undoAutoCheque() === false && FT.cheques().length === 1);
+  r.close && r.close();
+
   // ── registro: el ejemplo visual y lo que se guarda ──
   r = await lib.load('/login.html', { ls: { ft_user_setup: '', ft_user: '' } });
   w = r.w; d = r.d; FT = w.FT;
