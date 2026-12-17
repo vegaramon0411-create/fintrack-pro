@@ -262,17 +262,35 @@ function startState() {
   var scanned = !!localStorage.getItem('ft_start_scan');
   return { n: txs.length, cheque: hasCheque, gasto: hasGasto, scan: scanned, dismissed: !!localStorage.getItem('ft_start_dismiss') };
 }
+/* Primer cheque que la app anota sola (aprobado por simulacion, dic-2026): una tarjeta con el resultado, "Ver reparto" y "Deshacer". Se va al tocarla, cerrarla o a los 7 dias; despues solo la campana. */
+function autoChequeCardHTML(es) {
+  var n = FT.autoChequeNotice(); if (!n) return '';
+  var chip = function (bg, fg, t) { return '<span style="background:' + bg + ';color:' + fg + ';border-radius:99px;padding:5px 10px;font-size:12px;font-weight:800">' + t + '</span>'; };
+  var btn = 'flex:1;border-radius:12px;padding:10px;font:800 13px var(--ui-font);cursor:pointer;';
+  return '<div class="ft-card" style="border-top:3px solid var(--g-main);margin-bottom:18px;box-shadow:0 1px 2px rgba(20,20,30,.05),0 14px 28px -14px rgba(20,20,30,.24),inset 0 1px 0 #fff">' +
+    '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div style="font-size:14px;font-weight:900">✅ ' + (n.n > 1 ? (es ? 'Se anotaron ' + n.n + ' cheques por ' : n.n + ' paychecks logged for ') : (es ? 'Hoy se anotó tu cheque de ' : 'Your paycheck was logged: ')) + FT.money(n.monto) + '</div><button type="button" aria-label="' + (es ? 'Cerrar' : 'Close') + '" onclick="autoClose()" style="background:none;border:none;color:var(--text3);font-size:16px;cursor:pointer">✕</button></div>' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:9px 0 11px">' + (n.hogarAmt > 0 ? chip('#E6EEFB', '#3B6FD4', '🏠 ' + FT.money(n.hogarAmt) + (es ? ' hogar' : ' household')) : '') + (n.autoSaved > 0 ? chip('#FBF0CF', '#7A5B0A', '💰 ' + FT.money(n.autoSaved) + (es ? ' a ahorro' : ' to savings')) : '') + chip('var(--g-light)', 'var(--g-dark)', '👤 ' + FT.money(Math.max(0, n.personalAmt - n.autoSaved)) + (es ? ' para ti' : ' for you')) + '</div>' +
+    '<div style="display:flex;gap:8px"><button type="button" class="tap" onclick="autoVer()" style="' + btn + 'border:none;background:linear-gradient(160deg,var(--g-dark),var(--g-main));color:#fff;box-shadow:0 8px 16px -8px rgba(15,81,50,.6),inset 0 1px 0 rgba(255,255,255,.25)">' + (es ? 'Ver reparto' : 'See split') + '</button><button type="button" class="tap" onclick="autoUndo()" style="' + btn + 'border:.5px solid var(--hair2);background:#fff;color:var(--ink);box-shadow:0 6px 12px -7px rgba(20,20,30,.28),inset 0 1px 0 #fff">' + (es ? 'Deshacer' : 'Undo') + '</button></div></div>';
+}
+function autoClose() { FT.dismissAutoNotice(); render(); }
+function autoVer() { FT.dismissAutoNotice(); render(); FT.openReparto({ onDone: render }); }
+function autoUndo() {
+  FT.confirm(FT.lang === 'es' ? '¿Deshacer este cheque? Se quita el cheque y su ahorro automático, y se apaga el registro automático (lo vuelves a activar en Reparto).' : 'Undo this paycheck? The paycheck and its automatic savings are removed, and automatic logging is turned off (turn it back on in Split).').then(function (ok) {
+    if (!ok) return;
+    FT.undoAutoCheque(); FT.toast(FT.lang === 'es' ? 'Cheque deshecho' : 'Paycheck undone'); render();
+  });
+}
 function startCardHTML(es) {
   var st = startState();
   if (st.dismissed || st.n >= 5 || (st.cheque && st.gasto && st.scan)) return '';
   var done = (st.cheque ? 1 : 0) + (st.gasto ? 1 : 0) + (st.scan ? 1 : 0);
   function row(k, ok, label) {
-    return '<button type="button" class="tap" ' + (ok && k !== 'scan' ? 'disabled ' : 'onclick="startGo(\'' + k + '\')" ') + 'style="width:100%;display:flex;justify-content:space-between;align-items:center;margin-top:7px;padding:10px 12px;border-radius:12px;border:.5px solid rgba(255,255,255,.28);background:rgba(255,255,255,' + (ok ? '.08' : '.18') + ');color:#fff;font:700 13px var(--ui-font);cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.18)"><span>' + (ok ? '✓ ' : '') + label + '</span><span style="opacity:.8">' + (ok ? '' : '›') + '</span></button>';
+    return '<button type="button" class="tap" ' + (ok && k !== 'scan' ? 'disabled ' : 'onclick="startGo(\'' + k + '\')" ') + 'style="width:100%;display:flex;justify-content:space-between;align-items:center;margin-top:7px;padding:10px 12px;border-radius:12px;border:.5px solid var(--hair2);background:' + (ok ? 'var(--sunk)' : '#fff') + ';color:' + (ok ? 'var(--text3)' : 'var(--ink)') + ';font:700 13px var(--ui-font);cursor:pointer;box-shadow:' + (ok ? 'none' : '0 6px 12px -7px rgba(20,20,30,.28),inset 0 1px 0 #fff') + '"><span>' + (ok ? '✓ ' : '') + label + '</span><span style="opacity:.8">' + (ok ? '' : '›') + '</span></button>';
   }
-  return '<div class="ft-card" style="background:linear-gradient(160deg,var(--g-dark),var(--g-main));border:none;color:#fff;margin-bottom:18px;box-shadow:0 14px 28px -14px rgba(15,81,50,.7),inset 0 1px 0 rgba(255,255,255,.25)">' +
-    '<div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:14px;font-weight:900">' + (es ? 'Empieza aquí' : 'Get started') + ' · ' + done + ' ' + (es ? 'de' : 'of') + ' 3</div><button type="button" aria-label="' + (es ? 'Cerrar' : 'Close') + '" onclick="startClose()" style="background:none;border:none;color:#fff;opacity:.7;font-size:16px;cursor:pointer">✕</button></div>' +
+  return '<div class="ft-card" style="border-top:3px solid var(--g-main);margin-bottom:18px;box-shadow:0 1px 2px rgba(20,20,30,.05),0 14px 28px -14px rgba(20,20,30,.24),inset 0 1px 0 #fff">' +
+    '<div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:14px;font-weight:900">' + (es ? 'Empieza aquí' : 'Get started') + ' · ' + done + ' ' + (es ? 'de' : 'of') + ' 3</div><button type="button" aria-label="' + (es ? 'Cerrar' : 'Close') + '" onclick="startClose()" style="background:none;border:none;color:var(--text3);font-size:16px;cursor:pointer">✕</button></div>' +
     row('cheque', st.cheque, es ? 'Registrar mi cheque' : 'Log my paycheck') + row('gasto', st.gasto, es ? 'Anotar mi primer gasto' : 'Log my first expense') + row('scan', st.scan, es ? 'Escanear un recibo' : 'Scan a receipt') +
-    '<button type="button" class="tap" onclick="startGo(\'mas\')" style="width:100%;margin-top:7px;padding:8px;border:none;background:none;color:rgba(255,255,255,.75);font:700 12px var(--ui-font);cursor:pointer">' + (es ? 'Opcional: deudas, inversiones y saldos ›' : 'Optional: debts, investments and balances ›') + '</button></div>';
+    '<button type="button" class="tap" onclick="startGo(\'mas\')" style="width:100%;margin-top:7px;padding:8px;border:none;background:none;color:var(--text2);font:700 12px var(--ui-font);cursor:pointer">' + (es ? 'Opcional: deudas, inversiones y saldos ›' : 'Optional: debts, investments and balances ›') + '</button></div>';
 }
 function startGo(k) {
   if (k === 'cheque') FT.openCheque();
@@ -420,7 +438,7 @@ function render() {
 
     (HERO_VIEW === 1 ? '' : emergPersonalCardHTML(es)) +
     '<div class="ft-section">' +
-      startCardHTML(es) +
+      (autoChequeCardHTML(es) || startCardHTML(es)) +
       '<div class="ft-tabs">' +
         '<button class="ft-tab ' + (TAB === 'resumen' ? 'on' : '') + '" onclick="setTab(\'resumen\')">' + (es ? 'Resumen' : 'Summary') + '</button>' +
         '<button class="ft-tab ' + (TAB === 'metodo' ? 'on' : '') + '" onclick="setTab(\'metodo\')">' + (es ? 'Método' : 'Method') + ' ' + (u.method || '50/30/20') + '</button>' +
