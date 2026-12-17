@@ -474,7 +474,7 @@ function drawRows(focusLast) {
       '<div class="f"><input type="text" data-rid="' + r.id + '" data-f="n" placeholder="' + escA(es ? K.phEs : K.phEn) + '" value="' + escA(r.n) + '">' +
       '<input type="text" class="amt" inputmode="decimal" data-rid="' + r.id + '" data-f="a" placeholder="$0" value="' + escA(r.a) + '"></div>' +
       (K.tgt ? '<div class="tgt"><label>' + (es ? '¿Cuánto quieres juntar? (opcional)' : 'How much do you want to save? (optional)') + '</label><input type="text" inputmode="decimal" data-rid="' + r.id + '" data-f="t" placeholder="$0" value="' + escA(r.t) + '"></div>' : '') + '</div>';
-  }).join('') + (W.rows.some(function (r) { return r.j; }) ? '<div class="bl-warn">👥 ' + (es ? 'Las cuentas conjuntas se guardan como tuyas por ahora. Cuando crees tu hogar, las pasas ahí.' : 'Joint accounts are saved as yours for now. When you create your household, you move them there.') + '</div>' : '');
+  }).join('') + (W.rows.some(function (r) { return r.j; }) ? '<div class="bl-warn">👥 ' + (es ? 'Las conjuntas no cuentan en tu dinero personal: quedan pendientes hasta que conectes tu hogar, así no se cuentan dos veces.' : 'Joint accounts do not count as your personal money: they wait until you connect your household so nothing counts twice.') + '</div>' : '');
   box.oninput = function (e) {
     var el = e.target, id = +el.getAttribute('data-rid'), fld = el.getAttribute('data-f'); if (!id || !fld) return;
     W.rows.forEach(function (r) { if (r.id === id) r[fld] = el.value; });
@@ -487,7 +487,7 @@ function addRow(k) { W.rows.push(mkRow(k)); drawRows(true); }
 function rmRow(id) { W.rows = W.rows.filter(function (r) { return r.id !== id; }); drawRows(); }
 function rowTotals() {
   var have = 0, owe = 0;
-  W.rows.forEach(function (r) { var a = Math.max(0, wnum(r.a)); if (RK[r.k].debt) owe += a; else have += a; });
+  W.rows.forEach(function (r) { if (r.j) return; var a = Math.max(0, wnum(r.a)); if (RK[r.k].debt) owe += a; else have += a; });
   var h = document.getElementById('wTotHave'), o = document.getElementById('wTotOwe');
   if (h) h.textContent = FT.money(have, { cents: true }); if (o) o.textContent = FT.money(owe, { cents: true });
 }
@@ -510,7 +510,7 @@ function captureBalancesLogin() {
       var dup = nm && before.some(function (r) { return String(r.n || '').trim().toLowerCase() === nm && String(r.a) === amt && String(r.p || '') === String(x.p || ''); });
       if (dup) return;
       var row = mkRow(kind);
-      row.n = x.n; row.a = amt; if (x.j) row.j = true; if (x.p) row.p = x.p;
+      row.n = x.n; row.a = amt; if (x.j && /^(cuenta|ahorro|libre|emerg)$/.test(kind)) row.j = true; if (x.p) row.p = x.p;
       W.rows.push(row); added++;
     });
     W.balSkipped = false;
@@ -644,12 +644,14 @@ function doFinishSetup() {
   // Mismas llamadas que el guardado de Saldos iniciales (onboarding.html).
   var hoy = FT.todayISO(), es = W.lang === 'es';
   function rid(p) { return p + Date.now() + '_' + Math.random().toString(36).slice(2, 7); }
-  var accts = [], goals = [], invs = [], debts = [], anyRow = false;
+  var accts = [], goals = [], invs = [], debts = [], jp = [], anyRow = false;
   W.rows.forEach(function (r) {
     var K = RK[r.k], amt = wnum(r.a), tgt = wnum(r.t);
     if (!(amt > 0 || (r.k === 'meta' && tgt > 0))) return;
     anyRow = true;
     var nm = (r.n || '').trim() || (es ? K.es : K.en);
+    // Una cuenta conjunta NO entra a tu dinero personal: espera a que conectes tu hogar y ahi se compara con la de tu pareja.
+    if (r.j && /^(cuenta|cheques|ahorro|libre|emerg)$/.test(r.k)) { jp.push({ name: nm, amount: amt, p: r.p || '' }); return; }
     var note = (es ? 'Saldo inicial: ' : 'Starting balance: ') + nm;
     if (r.k === 'cheques' || r.k === 'cuenta') accts.push({ id: rid('chk_'), name: nm, amount: amt, hogar: false, kind: 'checking', updatedAt: hoy });
     else if (r.k === 'efectivo') accts.push({ id: rid('chk_'), name: nm, amount: amt, hogar: false, kind: 'cash', updatedAt: hoy });
@@ -666,6 +668,7 @@ function doFinishSetup() {
     else if (r.k === 'inv') invs.push({ id: rid('i_onb_'), ticker: nm.toUpperCase(), type: 'other', shares: 1, avgPrice: amt, curPrice: amt, amount: amt, platform: '', modo: 'yaLaTenia', fecha: hoy, addedBy: name, addedAt: new Date().toISOString() });
     else if (r.k === 'deuda') debts.push({ id: Date.now() + Math.floor(Math.random() * 100000), type: 'personal', name: nm, balance: amt, payment: 0, apr: 0, term: 0, original: amt, limit: 0, minPayment: 0, kind: 'needs', abonos: [], paidMonths: {}, owner: 'me', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
   });
+  if (jp.length) FT.addJointPending(jp);
   if (accts.length) FT.saveChecking(FT.checking().concat(accts));
   if (goals.length) FT.saveGoals(FT.goals().concat(goals));
   if (invs.length) FT.saveInvestments((FT.investments('') || []).concat(invs), '');

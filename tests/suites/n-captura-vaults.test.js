@@ -76,15 +76,16 @@ module.exports = async function (t, lib) {
   var K = w.W.rows.map(function (x) { return x.k; });
   t.check('la lista del registro: cuentas, ahorro libre, emergencia y ahorros con nombre', K.indexOf('libre') > -1 && K.indexOf('emerg') > -1 && K.filter(function (k) { return k === 'ahorro'; }).length >= 5 && K.indexOf('cuenta') > -1, K.join(','));
   var jrows = w.W.rows.filter(function (x) { return x.j; });
-  t.check('las conjuntas quedan marcadas en la lista, con aviso', jrows.length === 4 && /Conjunta/.test(d.getElementById('wRows').textContent) && /se guardan como tuyas/.test(d.getElementById('wRows').textContent), String(jrows.length));
+  t.check('las conjuntas quedan marcadas en la lista, con aviso', jrows.length === 4 && /Conjunta/.test(d.getElementById('wRows').textContent) && /no cuentan en tu dinero personal/.test(d.getElementById('wRows').textContent), String(jrows.length));
   t.check('una conjunta nunca cae en el ahorro libre ni en la emergencia', jrows.every(function (x) { return x.k !== 'libre' && x.k !== 'emerg'; }));
   var have = d.getElementById('wTotHave').textContent.replace(/[^0-9.]/g, '');
-  t.check('el total que ves cuadra con tus cuentas (sin doble conteo)', Math.abs(parseFloat(have) - (0.22 + 5006 + 874.25 + 11199.13)) < 0.011, have);
+  t.check('el total que ves cuadra con tu dinero personal (las conjuntas no cuentan)', Math.abs(parseFloat(have) - (0.22 + 5006 + 874.25)) < 0.011, have);
 
   // ── al terminar: ahorros con nombre en sus fondos, emergencia, libre ──
   w.goStep3(); w.finishSetup();
   var funds = FT.savingsFunds().map(function (f) { return f.name; });
-  t.check('guarda los vaults como fondos con nombre', funds.indexOf('House + Services') > -1 && funds.indexOf('Fencing') > -1 && funds.indexOf('Credit card') > -1, funds.join('|'));
+  t.check('guarda los vaults como fondos con nombre', funds.indexOf('Credit card') > -1 && funds.indexOf('House + Services') < 0, funds.join('|'));
+  t.check('los vaults conjuntos esperan en la lista de pendientes del hogar, no en tu dinero', FT.jointPending().length === 4 && FT.jointPending().some(function (x) { return x.name === 'Fencing' && x.p === 'Joint Savings'; }), JSON.stringify(FT.jointPending().map(function (x) { return x.name; })));
   t.check('el vault "Emergency Fund" va al fondo de emergencia', Math.abs(FT.emergencyBalance() - 5000.01) < 0.011);
   t.check('las cuentas guardadas son de uno (no se marca hogar todavia)', FT.checking().length === 2 && FT.checking().every(function (c) { return !c.hogar; }), JSON.stringify(FT.checking().map(function (c) { return c.name; })));
 

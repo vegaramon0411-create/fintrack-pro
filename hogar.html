@@ -493,26 +493,28 @@ function changeCardsHtml(partnerName) {
   var L = es(), out = '';
   FT.hogarNotices().forEach(function (nt) {
     var by = nt.by ? _escHg(nt.by) : partnerName, id = _safeId(nt.id);
-    var title = nt.kind === 'assign' ? (L ? by + ' asignó tu cheque' + (nt.fecha ? ' del ' + FT.date(nt.fecha) : '') : by + ' assigned your paycheck' + (nt.fecha ? ' of ' + FT.date(nt.fecha) : ''))
+    var title = nt.kind === 'acctfix' ? (L ? by + ' corrigió «' + _escHg(nt.acctName || '') + '»: ' + FT.money(nt.from, { cents: true }) + ' → ' + FT.money(nt.to, { cents: true }) : by + ' corrected "' + _escHg(nt.acctName || '') + '": ' + FT.money(nt.from, { cents: true }) + ' → ' + FT.money(nt.to, { cents: true }))
+      : nt.kind === 'assign' ? (L ? by + ' asignó tu cheque' + (nt.fecha ? ' del ' + FT.date(nt.fecha) : '') : by + ' assigned your paycheck' + (nt.fecha ? ' of ' + FT.date(nt.fecha) : ''))
       : nt.kind === 'undo' ? (L ? by + ' deshizo un reparto del hogar' : by + ' undid a household split') : (L ? by + ' cambió tu regla de reparto' : by + ' changed your split rule');
     out += '<div class="ft-card" style="background:var(--g-light)"><div style="font-size:13px;font-weight:800;margin-bottom:3px">🏠 ' + title + '</div>' +
       (nt.allocs ? '<div style="font-size:12px;color:var(--text2)">' + _allocText(nt.allocs) + '</div>' : '') +
+      (nt.kind === 'acctfix' && nt.why ? '<div style="font-size:12px;color:var(--text2)">' + (L ? 'Motivo: ' : 'Reason: ') + _escHg(nt.why) + '</div>' : '') +
       (nt.rule ? '<div style="font-size:11.5px;color:var(--text2);margin-top:3px">' + (L ? 'Y dejó este reparto como tu regla: tus próximos cheques se reparten solos. Puedes cambiarlo en Cuentas conjuntas.' : 'And set this split as your rule: your next paychecks split on their own. You can change it in Joint accounts.') + '</div>' : '') +
       '<div style="display:flex;gap:8px;margin-top:8px"><button class="ft-btn ft-btn-ghost tap" style="margin:0;flex:1" onclick="FT.markNoticeSeen(\'' + id + '\')">' + (L ? 'Entendido' : 'Got it') + '</button>' +
-      (nt.kind === 'assign' ? '<button class="ft-btn ft-btn-ghost tap" style="margin:0;flex:1" onclick="deshacerAviso(\'' + id + '\')">' + (L ? 'Deshacer' : 'Undo') + '</button>' : '') + '</div></div>';
+      ((nt.kind === 'assign' || nt.kind === 'acctfix') ? '<button class="ft-btn ft-btn-ghost tap" style="margin:0;flex:1" onclick="deshacerAviso(\'' + id + '\')">' + (L ? 'Deshacer' : 'Undo') + '</button>' : '') + '</div></div>';
   });
   var sent = FT.sentHogarEdits().filter(function (e) { return !e.undone && new Date(e.at).getTime() > Date.now() - 3 * 86400000; });
   if (sent.length) {
     out += '<div class="ft-card" style="padding:10px 14px"><div style="font-size:11px;font-weight:800;color:var(--text3);text-transform:uppercase;margin-bottom:4px">' + (L ? 'Tus cambios a lo de ' + partnerName : 'Your changes to ' + partnerName + "'s") + '</div>' +
       sent.map(function (e) {
         var chip = e.status === 'ok' ? '✅ ' + (L ? 'Aplicado' : 'Applied') : e.status === 'failed' ? '⚠️ ' + (L ? 'No se pudo aplicar' : 'Could not apply') : e.status === 'undone' ? '↩ ' + (L ? 'Lo deshizo ' + partnerName : partnerName + ' undid it') : '⏳ ' + (L ? 'Enviado · lo verá al abrir la app' : 'Sent · they will see it when they open the app');
-        return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:5px 0;font-size:12px"><span style="min-width:0">' + (L ? 'Asignaste ' : 'You assigned ') + _allocText(e.allocations) + '</span><span style="white-space:nowrap;font-weight:700">' + chip +
+        return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:5px 0;font-size:12px"><span style="min-width:0">' + (e.op === 'acctfix' ? (L ? 'Corregiste ' : 'You corrected ') + _escHg(e.acctName || '') + ': ' + FT.money(e.was, { cents: true }) + ' → ' + FT.money(e.amount, { cents: true }) : (L ? 'Asignaste ' : 'You assigned ') + _allocText(e.allocations)) + '</span><span style="white-space:nowrap;font-weight:700">' + chip +
           (e.status === 'ok' ? ' <button class="tap" style="background:none;border:none;color:var(--blue);font-weight:800;font-size:11px;cursor:pointer" onclick="deshacerEnviado(\'' + _safeId(e.id) + '\')">' + (L ? 'Deshacer' : 'Undo') + '</button>' : '') + '</span></div>';
       }).join('') + '</div>';
   }
   return out;
 }
-function deshacerAviso(id) { FT.confirm(es() ? '¿Deshacer este reparto? El dinero vuelve a quedar sin asignar.' : 'Undo this split? The money goes back to unassigned.').then(function (ok) { if (ok) { FT.undoNotice(id); FT.toast(es() ? '↩ Reparto deshecho' : '↩ Split undone'); } }); }
+function deshacerAviso(id) { var _nt = (FT.get('ft_hogar_notices', []) || []).find(function (n) { return n.id === id; }), _fx = _nt && _nt.kind === 'acctfix'; FT.confirm(_fx ? (es() ? '¿Deshacer esta corrección? El saldo vuelve a como estaba.' : 'Undo this correction? The balance goes back to how it was.') : (es() ? '¿Deshacer este reparto? El dinero vuelve a quedar sin asignar.' : 'Undo this split? The money goes back to unassigned.')).then(function (ok) { if (ok) { FT.undoNotice(id); FT.toast(_fx ? (es() ? '↩ Corrección deshecha' : '↩ Correction undone') : (es() ? '↩ Reparto deshecho' : '↩ Split undone')); } }); }
 function deshacerEnviado(id) { FT.confirm(es() ? '¿Deshacer este reparto en el teléfono de tu pareja? Se aplicará cuando abra la app.' : 'Undo this split on your partner\'s phone? It applies when they open the app.').then(function (ok) { if (ok) { FT.undoSentEdit(id); FT.toast(es() ? '↩ Enviado' : '↩ Sent'); render(); } }); }
 /* ── Atajos del Hogar (21-oct-2026, aprobado vía simulación) ──
    Emergencia y Cheques son atajos como Cuentas/Metas. Lo que pide atención sube primero; se ven 4 y "Ver todos" muestra el resto (se recuerda). */
