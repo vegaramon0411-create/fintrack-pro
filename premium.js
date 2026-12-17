@@ -224,6 +224,14 @@ FT.userName = function () { var u = FT._user || FT.loadUser() || {}; return u.na
 /* ── ft_hogar ── */
 FT.hogar = function () { return FT.get(K.hogar, {}) || {}; };
 FT.saveHogar = function (h) { FT.set(K.hogar, h); FT._changed(); };
+/** % del cheque que va al hogar (necesidades + ahorro del hogar). SIN hogar conectado es 0: todo el cheque es tuyo (antes se apartaba el 60% como "del hogar" aunque no hubiera hogar). Un 0 escrito se respeta (el `|| 50` lo convertia en 50). */
+FT.hogarPayPct = function (h) { h = h || FT.hogar(); var p = parseFloat(h.payPctHogar); return isFinite(p) ? p : 50; };
+FT.hogarSavePct = function (h) { h = h || FT.hogar(); var v = parseFloat(h.saveHogarPct); return isFinite(v) ? v : 10; };
+FT.hogarTotalPct = function () {
+  if (!FT.hogarConnected()) return 0;
+  var h = FT.hogar();
+  return Math.min(100, Math.max(0, FT.hogarPayPct(h) + FT.hogarSavePct(h)));
+};
 FT.hogarConnected = function () { var h = FT.hogar(); return h.connected === true && !h.manuallyLeft; };
 /** Perfil cacheado de la pareja (income/needs/wants/savings + su `data`) —
  *  preferido por email-key; cae a la ranura genérica `ft_profile_B` si hace falta. */
@@ -240,7 +248,7 @@ FT.partnerProfile = function () {
 FT.personalPct = function () {
   if (!FT.hogarConnected()) return 100;
   var h = FT.hogar();
-  return 100 - (parseFloat(h.payPctHogar) || 50) - (parseFloat(h.saveHogarPct) || 10);
+  return 100 - (FT.hogarPayPct(h)) - (FT.hogarSavePct(h));
 };
 
 /* ── deudas ── */
@@ -1719,6 +1727,7 @@ FT.applyBackup = function (backup) {
  *  Único sobreviviente a propósito: K.lang (preferencia de idioma del
  *  dispositivo, no un dato financiero). K.hogar se trata aparte abajo. */
 FT.clearAllData = function () {
+  try { localStorage.removeItem('ft_autochq_first'); localStorage.removeItem('ft_autochq_notice'); } catch (e) {}
   // CAUSA RAÍZ #6, la más profunda de todas: hasta ahora "Borrar todo" solo
   // limpiaba ESTE dispositivo -- pero FT.pushProfileToGAS() (que corre solo
   // en cada cambio) ya había subido deudas/metas/fondos a Sheets, keyed por
@@ -2388,7 +2397,7 @@ FT.expectedCheque = function () { var u = FT.user(); return +((parseFloat(u.inco
 FT.openCheque = function (o) {
   o = o || {};
   var es = FT.lang === 'es', h = FT.hogar(), u = FT.user();
-  var totH = Math.min(100, (parseFloat(h.payPctHogar) || 50) + (parseFloat(h.saveHogarPct) || 10));
+  var totH = FT.hogarTotalPct();
   var expected = FT.expectedCheque(), st = { tipo: 'nuevo' };
   var freqName = es ? { weekly: 'semanal', biweekly: 'quincenal', monthly: 'mensual' }[u.payFreq || 'monthly'] : { weekly: 'weekly', biweekly: 'biweekly', monthly: 'monthly' }[u.payFreq || 'monthly'];
   return FT.modal({
@@ -2474,6 +2483,146 @@ FT.openMisReglas = function (o) {
     };
   }
   return ov;
+};
+/* ───────── Reparto de mi cheque (aprobado por simulacion, dic-2026) ─────────
+ *  Un solo lugar para ver y cambiar como se reparte cada cheque: hogar, ahorro automatico y lo que queda,
+ *  mas el registro automatico del cheque. FT.repartoMount lo dibuja (registro y hoja usan el mismo codigo);
+ *  FT.openReparto es la hoja; FT.saveReparto lo guarda; FT.autoChequeNotice/FT.undoAutoCheque son la
+ *  tarjeta del primer dia (el primer cheque que la app anota sola) y su "Deshacer". */
+FT._rpCss = function () {
+  if (document.getElementById('ft-rp-css')) return;
+  var st = document.createElement('style'); st.id = 'ft-rp-css';
+  st.textContent =
+    '.rp-card{background:#fff;border:.5px solid rgba(60,60,67,.12);border-top:3px solid var(--g-main,#1A7A4A);border-radius:20px;padding:13px 14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(20,20,30,.05),0 14px 28px -14px rgba(20,20,30,.22),inset 0 1px 0 #fff}' +
+    '.rp-coin{display:flex;align-items:center;gap:12px}' +
+    '.rp-coin .c{width:48px;height:48px;border-radius:50%;background:linear-gradient(160deg,#F7D774,#E0A92B);display:flex;align-items:center;justify-content:center;font-size:21px;box-shadow:0 8px 14px -8px rgba(160,110,10,.7),inset 0 1px 0 rgba(255,255,255,.6);flex:none}' +
+    '.rp-coin b{font-size:25px;letter-spacing:-.5px;display:block}.rp-coin small{color:var(--text3);font-size:12px;font-weight:600}' +
+    '.rp-bar{display:flex;height:24px;border-radius:12px;overflow:hidden;background:#E9EEEB;margin:12px 0 4px;box-shadow:inset 0 2px 4px rgba(0,0,0,.08)}' +
+    '.rp-bar i{display:block;height:100%;transition:width .5s cubic-bezier(.2,.8,.2,1)}' +
+    '.rp-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--hair)}.rp-row:first-of-type{border-top:none}' +
+    '.rp-dot{width:12px;height:12px;border-radius:4px;flex:none}' +
+    '.rp-row .n{flex:1;min-width:0;font-size:14px;font-weight:800}.rp-row .n small{display:block;font-size:11.5px;color:var(--text3);font-weight:600;margin-top:1px}' +
+    '.rp-row .a{font-weight:900;font-size:15px;min-width:62px;text-align:right}' +
+    '.rp-sw{width:46px;height:28px;border-radius:99px;background:#D3D9D5;position:relative;flex:none;border:none;padding:0;box-shadow:inset 0 1px 3px rgba(0,0,0,.18);transition:background .2s;cursor:pointer}' +
+    '.rp-sw:after{content:"";position:absolute;top:2px;left:2px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.25);transition:transform .2s}' +
+    '.rp-sw.on{background:var(--g-main,#1A7A4A)}.rp-sw.on:after{transform:translateX(18px)}' +
+    '.rp-ctl{display:flex;align-items:center;gap:8px;margin:0 0 8px 22px;font-size:12px;color:var(--text2);font-weight:700}' +
+    '.rp-ctl input[type=range]{flex:1;min-width:0;accent-color:var(--g-main,#1A7A4A)}.rp-ctl b{min-width:42px;text-align:right;color:var(--ink)}' +
+    '.rp-ed{border:.5px solid rgba(60,60,67,.18);background:#fff;border-radius:9px;width:28px;height:28px;font-size:13px;color:var(--g-dark,#0F5132);box-shadow:0 4px 8px -4px rgba(0,0,0,.3),inset 0 1px 0 #fff;font-family:inherit;padding:0;flex:none;cursor:pointer}' +
+    '.rp-pin{width:64px;border:1.5px solid var(--g-main,#1A7A4A);border-radius:9px;padding:5px 6px;font:800 14px var(--ui-font);text-align:right;outline:none}' +
+    '.rp-hint{font-size:12px;color:var(--text2);line-height:1.45;margin:8px 0 0}' +
+    '.rp-adv{display:none;border-top:1px solid var(--hair);margin-top:8px;padding-top:8px}.rp-adv.show{display:block}' +
+    '.rp-link{border:none;background:none;color:var(--g-dark,#0F5132);font-weight:800;font-size:13px;padding:8px 0;font-family:inherit;cursor:pointer}';
+  document.head.appendChild(st);
+};
+/** Dibuja el reparto dentro de `el`. o = { c: monto del cheque, hogar: bool, hp: % total al hogar, sp: % de ahorro automatico, a: registro automatico, freq }.
+ *  Devuelve { get() -> { hp, sp, a, pay, save } } con lo que el usuario dejo. */
+FT.repartoMount = function (el, o) {
+  FT._rpCss();
+  var es = FT.lang === 'es';
+  var st = { hp: o.hogar ? Math.max(0, Math.min(99, parseFloat(o.hp) || 0)) : 0, sp: Math.max(0, Math.min(50, parseFloat(o.sp) || 0)), a: !!o.a, lastSp: (parseFloat(o.sp) > 0 ? parseFloat(o.sp) : 20) };
+  var pay0 = isFinite(parseFloat(o.pay)) ? parseFloat(o.pay) : 50, save0 = isFinite(parseFloat(o.save)) ? parseFloat(o.save) : 10;   // proporcion actual entre necesidades y ahorro del hogar
+  if (pay0 + save0 <= 0) { pay0 = 50; save0 = 10; }
+  var freqTxt = { weekly: es ? 'cada semana' : 'every week', biweekly: es ? 'cada 15 días' : 'every 2 weeks', monthly: es ? 'cada mes' : 'every month' }[o.freq] || (es ? 'cada pago' : 'each payday');
+  function pf(n) { return String(Math.round(n * 100) / 100); }
+  function parts() { var h = o.c * st.hp / 100, p = o.c - h, s = p * st.sp / 100; return { h: h, s: s, f: p - s }; }
+  function split() { var pay = Math.round(st.hp * pay0 / (pay0 + save0) * 100) / 100; return { pay: pay, save: Math.round((st.hp - pay) * 100) / 100 }; }
+  function row(dot, name, sub, id, extra) { return '<div class="rp-row"><span class="rp-dot" style="background:' + dot + '"></span><div class="n">' + name + '<small data-sub="' + id + '">' + sub + '</small></div><span class="a" id="rp' + id + 'A"></span>' + (extra || '') + '</div>'; }
+  function ctl(key, label, min, max) { return '<div class="rp-ctl" data-ctl="' + key + '"><span>' + label + '</span><input type="range" min="' + min + '" max="' + max + '" step="1" data-r="' + key + '"><b data-v="' + key + '"></b><button type="button" class="rp-ed" data-ed="' + key + '" aria-label="' + (es ? 'Escribir el número' : 'Type the number') + '">✎</button></div>'; }
+  el.innerHTML = '<div class="rp-card"><div class="rp-coin"><span class="c">💵</span><div><b>' + FT.money(o.c) + '</b><small>' + (es ? 'tu cheque · ' : 'your paycheck · ') + freqTxt + '</small></div></div>' +
+    '<div class="rp-bar"><i id="rpBh" style="background:#3B6FD4"></i><i id="rpBs" style="background:#E0A92B"></i><i id="rpBf" style="background:var(--g-main,#1A7A4A)"></i></div>' +
+    (o.hogar ? row('#3B6FD4', '🏠 ' + (es ? 'Hogar' : 'Household'), es ? 'Lo que va a la casa de cada cheque' : 'What goes to the home from each paycheck', 'h') + ctl('hp', es ? 'Va a la casa' : 'To the home', 5, 95) : '') +
+    row('#E0A92B', '💰 ' + (es ? 'Ahorro automático' : 'Automatic savings'), es ? 'Se aparta solo, antes de gastar' : 'Set aside first, before spending', 's', '<button type="button" class="rp-sw" id="rpSwS" aria-label="' + (es ? 'Ahorro automático' : 'Automatic savings') + '"></button>') + ctl('sp', es ? 'De lo tuyo' : 'Of your share', 0, 50) +
+    row('var(--g-main,#1A7A4A)', '👤 ' + (es ? 'Para ti' : 'For you'), es ? 'Lo que te queda para gastar' : 'What is left to spend', 'f') +
+    (o.hogar ? '<button type="button" class="rp-link" data-adv="1">⚙️ ' + (es ? 'Avanzado' : 'Advanced') + ' ›</button><div class="rp-adv" id="rpAdv"><div class="rp-ctl" style="margin-left:0"><span style="flex:1">' + (es ? 'Del hogar: necesidades' : 'Household: needs') + '</span><b data-v="pay"></b><button type="button" class="rp-ed" data-ed="pay">✎</button></div><div class="rp-ctl" style="margin-left:0"><span style="flex:1">' + (es ? 'Del hogar: ahorro' : 'Household: savings') + '</span><b data-v="save"></b><button type="button" class="rp-ed" data-ed="save">✎</button></div></div>' : (o.hint ? '<p class="rp-hint">🏠 ' + (es ? 'Si compartes gastos con alguien, conectas tu hogar después y este cheque también se reparte con él.' : 'If you share expenses with someone, connect your household later and this paycheck is split with them too.') + '</p>' : '')) +
+    '</div>' +
+    '<div class="rp-card"><div class="rp-row" style="border:none;padding:0"><div class="n">🗓️ ' + (es ? 'Anotar mi cheque solo' : 'Log my paycheck automatically') + '<small>' + (es ? 'La app lo registra el día que te pagan, sin que abras nada' : 'The app logs it on payday, without you opening anything') + '</small></div><button type="button" class="rp-sw" id="rpSwA" aria-label="' + (es ? 'Registro automático' : 'Automatic logging') + '"></button></div></div>';
+  function q(s) { return el.querySelector(s); }
+  function draw() {
+    var r = parts(), sp = split();
+    if (o.hogar) { q('#rphA').textContent = FT.money(r.h); q('[data-v=hp]').textContent = pf(st.hp) + '%'; q('[data-r=hp]').value = Math.round(st.hp); q('[data-v=pay]').textContent = pf(sp.pay) + '%'; q('[data-v=save]').textContent = pf(sp.save) + '%'; }
+    q('#rpsA').textContent = FT.money(r.s); q('#rpfA').textContent = FT.money(r.f);
+    q('[data-v=sp]').textContent = pf(st.sp) + '%'; q('[data-r=sp]').value = Math.round(st.sp);
+    q('[data-ctl=sp]').style.display = st.sp > 0 ? '' : 'none';
+    q('#rpSwS').classList.toggle('on', st.sp > 0); q('#rpSwA').classList.toggle('on', st.a);
+    q('#rpBh').style.width = (o.c > 0 ? r.h / o.c * 100 : 0) + '%'; q('#rpBs').style.width = (o.c > 0 ? r.s / o.c * 100 : 0) + '%'; q('#rpBf').style.width = (o.c > 0 ? r.f / o.c * 100 : 0) + '%';
+  }
+  el.addEventListener('input', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-r'); if (!k) return; st[k] = parseFloat(e.target.value) || 0; if (k === 'sp' && st.sp > 0) st.lastSp = st.sp; draw(); });
+  el.addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target.closest('button') : null; if (!t) return;
+    if (t.id === 'rpSwS') { if (st.sp > 0) st.sp = 0; else st.sp = st.lastSp || 20; draw(); return; }
+    if (t.id === 'rpSwA') { st.a = !st.a; draw(); return; }
+    if (t.getAttribute('data-adv')) { var a = q('#rpAdv'); a.classList.toggle('show'); t.textContent = '⚙️ ' + (es ? 'Avanzado' : 'Advanced') + (a.classList.contains('show') ? ' ˅' : ' ›'); return; }
+    var k = t.getAttribute('data-ed'); if (!k) return;
+    var v = q('[data-v=' + k + ']'); if (!v || v.tagName === 'INPUT') return;
+    var cur = k === 'hp' ? st.hp : k === 'sp' ? st.sp : split()[k];
+    var i = document.createElement('input'); i.className = 'rp-pin'; i.setAttribute('inputmode', 'decimal'); i.value = pf(cur); i.setAttribute('data-v', k); v.replaceWith(i); i.focus(); i.select();
+    function done() {
+      var n = parseFloat(String(i.value).replace(',', '.'));
+      if (!isFinite(n)) n = cur;
+      if (k === 'sp') st.sp = Math.max(0, Math.min(50, n));
+      else if (k === 'hp') st.hp = Math.max(0, Math.min(99, n));
+      else { var s2 = split(); var nw = k === 'pay' ? n + s2.save : s2.pay + n; st.hp = Math.max(0, Math.min(99, nw)); pay0 = k === 'pay' ? n : s2.pay; save0 = k === 'save' ? n : s2.save; if (pay0 + save0 <= 0) { pay0 = 50; save0 = 10; } }
+      if (st.sp > 0) st.lastSp = st.sp;
+      var b = document.createElement('b'); b.setAttribute('data-v', k); i.replaceWith(b); draw();
+    }
+    i.onblur = done; i.onkeydown = function (ev) { if (ev.key === 'Enter') i.blur(); };
+  });
+  draw();
+  return { get: function () { var sp = split(); return { hp: st.hp, sp: st.sp, a: st.a, pay: sp.pay, save: sp.save }; } };
+};
+/** Guarda el reparto: % de ahorro automatico (reajusta necesidades/gustos en la misma proporcion), registro automatico y, con hogar, el % del hogar. */
+FT.saveReparto = function (v) {
+  var u = FT.user(), conn = FT.hogarConnected(), income = parseFloat(u.income) || 0;
+  var sp = Math.max(0, Math.min(50, parseFloat(v.sp) || 0));
+  var n0 = u.needsPct != null ? parseFloat(u.needsPct) : 50, w0 = u.wantsPct != null ? parseFloat(u.wantsPct) : 30, rest = 100 - sp;
+  var np = (n0 + w0) > 0 ? Math.round(rest * n0 / (n0 + w0) * 10) / 10 : rest, wp = Math.round((rest - np) * 10) / 10;
+  var hp = conn ? Math.max(0, Math.min(99, parseFloat(v.hp) || 0)) : 0;
+  var base = conn ? income * (100 - hp) / 100 : income;
+  u.savingsPct = sp; u.needsPct = np; u.wantsPct = wp; u.payAuto = !!v.a;
+  u.needs = Math.round(base * np / 100); u.wants = Math.round(base * wp / 100); u.savings = Math.round(base * sp / 100);
+  FT.saveUser(u);
+  if (conn) { var h = FT.hogar(); h.payPctHogar = parseFloat(v.pay) || 0; h.saveHogarPct = parseFloat(v.save) || 0; FT.saveHogar(h); }
+};
+/** Hoja "Reparto de mi cheque". o = { onDone } */
+FT.openReparto = function (o) {
+  o = o || {};
+  var es = FT.lang === 'es', u = FT.user(), conn = FT.hogarConnected(), h = FT.hogar(), ctl = null;
+  var pay = FT.hogarPayPct(h), save = FT.hogarSavePct(h);
+  var ov = FT.modal({
+    title: '⚖️ ' + (es ? 'Reparto de mi cheque' : 'Split my paycheck'),
+    html: '<div id="rpMount"></div><p class="rp-hint" style="margin-top:0">' + (es ? 'Un solo lugar para cambiarlo. Se aplica a tus próximos cheques; los que ya anotaste no cambian.' : 'One place to change it. It applies to your next paychecks; the ones already logged do not change.') + '</p>',
+    saveLabel: es ? 'Guardar' : 'Save',
+    onSave: function () {
+      var v = ctl.get();
+      FT.saveReparto(v);
+      if (v.a && !FT.user().payAnchor && FT.user().payFreq === 'biweekly') FT.toast(es ? 'Para el registro automático quincenal, pon la fecha de tu último pago en Perfil.' : 'For biweekly automatic logging, set your last payday in Profile.');
+      else FT.toast(es ? '✅ Reparto guardado' : '✅ Split saved');
+      if (o.onDone) o.onDone();
+    },
+    onOpen: function (body) { ctl = FT.repartoMount(body.querySelector('#rpMount'), { c: FT.expectedCheque() || 1000, hogar: conn, hp: pay + save, pay: pay, save: save, sp: u.savingsPct != null ? u.savingsPct : 20, a: !!u.payAuto, freq: u.payFreq || 'weekly' }); }
+  });
+  return ov;
+};
+/** Aviso del primer cheque que la app anota sola: una tarjeta (con "Ver reparto" y "Deshacer") que se va al tocarla, al cerrarla o a los 7 dias. */
+FT.autoChequeNotice = function () {
+  var n = FT.get('ft_autochq_notice', null);
+  if (!n || n.dismissed) return null;
+  if (Date.now() - new Date(n.at).getTime() > 7 * 86400000) return null;
+  return n;
+};
+FT.dismissAutoNotice = function () { var n = FT.get('ft_autochq_notice', null); if (n) { n.dismissed = true; FT.set('ft_autochq_notice', n); } };
+/** Deshace los cheques del aviso (ingreso, ahorro automatico y reparto a fondos) y apaga el registro automatico para que no vuelvan a anotarse solos. */
+FT.undoAutoCheque = function () {
+  var n = FT.autoChequeNotice(); if (!n) return false;
+  (n.ids || []).forEach(function (id) {
+    var row = FT.cheques().find(function (c) { return String(c.id) === String(id); }); if (!row) return;
+    [row.autoSavId].concat(row.repIds || []).forEach(function (x) { if (x) FT.deleteTx(x); });
+    if (row.txId) FT.deleteTx(row.txId);
+  });
+  var u = FT.user(); u.payAuto = false; FT.saveUser(u);
+  FT.dismissAutoNotice();
+  return true;
 };
 /** Hoja "Asignar": opts = { target:'mine'|'partner', chequeId, monto, fecha, partnerName }. */
 FT.openAsignar = function (opts) {
@@ -2568,7 +2717,7 @@ FT.openAsignar = function (opts) {
 FT.recordCheque = function (o) {
   var monto = parseFloat(o.monto); if (!monto || monto <= 0) return null;
   var h = FT.hogar();
-  var totHogar = Math.min(100, (parseFloat(h.payPctHogar) || 50) + (parseFloat(h.saveHogarPct) || 10));   // nunca más del 100 %: lo personal no puede quedar negativo
+  var totHogar = FT.hogarTotalPct();   // sin hogar conectado es 0; nunca más del 100 %: lo personal no puede quedar negativo
   var hogarAmt = monto * totHogar / 100, personalAmt = monto - hogarAmt;
   var fecha = o.fecha || FT.todayISO();
   var dObj = new Date(fecha + 'T00:00:00');
@@ -2626,6 +2775,7 @@ FT.recordCheque = function (o) {
       FT.set(K.data, d2);
     }
     chequeRow.autoSaved = autoSaved;
+    if (autoSaved > 0) chequeRow.autoSavId = savId;   // para poder deshacer el cheque completo
     // Reparto a fondos de Ahorro libre AHORA automático (15-oct-2026, a
     // petición de Ramón: "se debe de dejar de manera autónoma" -- revierte
     // la decisión original de Etapa 2, "el reparto nunca es silencioso").
@@ -2647,6 +2797,7 @@ FT.recordCheque = function (o) {
         if (amt <= 0) return;
         var f = fundsAll.find(function (x) { return x.id === fundId; });
         var repId = nextId();
+        (chequeRow.repIds = chequeRow.repIds || []).push(repId);
         FT.addSavings({ id: repId, amount: amt, date: fecha, tipo: 'deposito', note: (es ? 'Reparto de cheque — ' : 'Paycheck allocation — ') + (f ? f.name : ''), monthTx: true, fundId: fundId, _noAcctMove: true });
         var dF = FT.data();
         dF.transactions.push({ id: repId, type: 'ahorro', desc: (es ? 'Reparto de cheque — ' : 'Paycheck allocation — ') + (f ? f.name : ''), amount: amt, date: fecha, cat: '💵 Ahorro', dest: 'libre', createdBy: FT.userName() });
@@ -2814,7 +2965,14 @@ FT.catchUpCheques = function () {
   var checks = freq === 'weekly' ? 4 : freq === 'biweekly' ? 2 : 1;
   var expected = (u.income || 0) / checks;
   if (expected <= 0) return 0;
-  missing.forEach(function (f) { FT.recordCheque({ monto: expected, fecha: f, tipo: 'nuevo' }); });
+  var made = [];
+  missing.forEach(function (f) { var r = FT.recordCheque({ monto: expected, fecha: f, tipo: 'nuevo' }); if (r) made.push(r); });
+  // Primer cheque que la app anota sola: se deja UN aviso (tarjeta en Inicio con Ver reparto / Deshacer). Los siguientes solo salen en la campana.
+  if (made.length && !FT.getRaw('ft_autochq_first')) {
+    FT.setRaw('ft_autochq_first', '1');
+    var sum = function (k) { return +made.reduce(function (a, r) { return a + (parseFloat(r[k]) || 0); }, 0).toFixed(2); };
+    FT.set('ft_autochq_notice', { ids: made.map(function (r) { return r.chequeId; }), n: made.length, monto: sum('monto'), hogarAmt: sum('hogarAmt'), personalAmt: sum('personalAmt'), autoSaved: sum('autoSaved'), at: new Date().toISOString() });
+  }
   return missing.length;
 };
 
@@ -5227,13 +5385,13 @@ button{font-family:var(--ui-font);}
 
 /* PASO VISUAL (aprobado por simulacion, dic-2026): profundidad en botones, chips, pestanas, tarjetas, hojas y campos. Encabezado, colores y fuentes no cambian. */
 :root{--glass:rgba(255,255,255,.72);--glass-line:rgba(255,255,255,.9);--hair2:rgba(60,60,67,.12);}
-.ft-card{border:.5px solid var(--hair2);border-radius:22px;box-shadow:0 1px 2px rgba(20,20,30,.04),0 12px 28px -14px rgba(20,20,30,.16);}
+.ft-card{border:.5px solid var(--hair2);border-radius:22px;box-shadow:0 1px 2px rgba(20,20,30,.05),0 14px 30px -14px rgba(20,20,30,.24),inset 0 1px 0 #fff;}
 .ft-tabs{background:rgba(118,118,128,.12);border-radius:12px;gap:2px;padding:3px;}
 .ft-tab{border-radius:9px;}
 .ft-tab.on{background:#fff;color:var(--ink);box-shadow:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04);}
 .d-split button.c,.ft-split .chip{background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);border:.5px solid var(--hair2);box-shadow:0 4px 12px -6px rgba(20,20,30,.18),inset 0 1px 0 var(--glass-line);}
 .ft-btn-primary{box-shadow:0 10px 22px -10px rgba(15,81,50,.6),inset 0 1px 0 rgba(255,255,255,.28);}
-.ft-btn-ghost{background:rgba(118,118,128,.1);border:none;}
+.ft-btn-ghost{background:rgba(118,118,128,.1);border:none;box-shadow:0 5px 12px -7px rgba(20,20,30,.3),inset 0 1px 0 rgba(255,255,255,.7);}
 .ft-overlay{background:rgba(15,17,24,.28);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}
 .ft-sheet-box,.ft-modal-box{background:rgba(255,255,255,.86);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);border-top:.5px solid var(--glass-line);box-shadow:0 -10px 40px -12px rgba(17,19,24,.25);}
 .ft-sheet-box{border-radius:28px 28px 0 0;}
@@ -5480,8 +5638,8 @@ FT.txRow = function (t, idx, o) {
   var mid;
   if (isCheque) {
     var h = FT.hogar();
-    var totH = Math.min(100, (parseFloat(h.payPctHogar) || 50) + (parseFloat(h.saveHogarPct) || 10));
-    var hogarAmt = (t.amount || 0) * totH / 100, persAmt = (t.amount || 0) - hogarAmt;
+    var rowC = FT.cheques().find(function (c) { return String(c.txId) === String(t.id); });   // el reparto que de verdad se hizo ese dia
+    var hogarAmt = rowC && rowC.hogarAmt != null ? (parseFloat(rowC.hogarAmt) || 0) : (t.amount || 0) * FT.hogarTotalPct() / 100, persAmt = (t.amount || 0) - hogarAmt;
     mid = '<div class="ft-tx-name">' + _escH(t.desc || FT.catMeta(t.cat).label) + '</div>' +
           '<div class="ft-tx-breakdown">🏠 ' + FT.money(hogarAmt) + ' &nbsp;+&nbsp; 👤 ' + FT.money(persAmt) + '</div>';
   } else if (isXfer) {
@@ -6943,7 +7101,7 @@ FT.buildHogarContext = function () {
   });
   var top = Object.keys(byCat).map(function (c) { return { c: c, a: byCat[c] }; }).sort(function (a, b) { return b.a - a.a; }).slice(0, 6);
   var myInc = parseFloat(u.income) || 0, hisInc = pp ? (parseFloat(pp.income) || 0) : 0;
-  var pctHogar = (parseFloat(h.payPctHogar) || 50) + (parseFloat(h.saveHogarPct) || 10);
+  var pctHogar = (FT.hogarPayPct(h)) + (FT.hogarSavePct(h));
   var budget = (myInc + hisInc) * pctHogar / 100;
   var myAport = myInc * pctHogar / 100, hisAport = hisInc * pctHogar / 100;
   var L = [];

@@ -52,6 +52,7 @@
   .plan-box{background:var(--surface,#fff);border:1px solid var(--hair);border-radius:16px;padding:14px;margin:6px 0 12px;box-shadow:0 10px 22px -14px rgba(15,81,50,.35),0 1px 0 rgba(255,255,255,.8) inset;}
   .plan-box .pr{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--hair);font-size:13px;font-weight:700;}
   .plan-box .pr:last-child{border-bottom:none;}
+  .wz-plan{margin:2px 0 10px}.wz-plan summary{font-size:13px;font-weight:800;color:var(--g-dark);padding:8px 0;cursor:pointer}
   .plan-box .pr b{font-family:var(--round-font);font-weight:900;color:var(--g-dark);}
   .wz-note{font-size:11.5px;color:var(--text3);line-height:1.45;margin:2px 0 14px;}
   .bl-row{background:var(--surface,#fff);border:1px solid var(--hair);border-radius:16px;padding:10px 12px;margin-bottom:10px;box-shadow:0 10px 20px -14px rgba(15,81,50,.4),0 1px 0 rgba(255,255,255,.8) inset;}
@@ -269,9 +270,10 @@
       <!-- Pantalla 3: todo listo -->
       <div class="wz-pane" id="wp3">
         <div class="lg-t" id="wReadyTitle" data-es="Todo listo" data-en="All set">Todo listo</div>
-        <div class="lg-s" data-es="Elegimos por ti la regla 50/30/20, la más usada para empezar:" data-en="We picked the 50/30/20 rule for you, the most common way to start:">Elegimos por ti la regla 50/30/20, la más usada para empezar:</div>
-        <div class="plan-box" id="wPlan"></div>
-        <div class="wz-note" data-es="La cambias cuando quieras en Perfil. Metas, hogar, inversiones y deudas los agregas después, a tu ritmo, desde la pantalla de inicio." data-en="Change it any time in Profile. Goals, household, investments and debts can be added later, at your pace, from the home screen.">La cambias cuando quieras en Perfil. Metas, hogar, inversiones y deudas los agregas después, a tu ritmo, desde la pantalla de inicio.</div>
+        <div class="lg-s" data-es="Así se reparte cada cheque. Tú decides cada parte:" data-en="This is how each paycheck is split. You decide each part:">Así se reparte cada cheque. Tú decides cada parte:</div>
+        <div id="wReparto"></div>
+        <details class="wz-plan"><summary data-es="Ver mi plan 50/30/20" data-en="See my 50/30/20 plan">Ver mi plan 50/30/20</summary><div class="plan-box" id="wPlan"></div></details>
+        <div class="wz-note" data-es="Todo esto lo cambias cuando quieras en Perfil → Reparto de mi cheque. Metas, hogar, inversiones y deudas los agregas después, a tu ritmo." data-en="Change all of this any time in Profile → Split my paycheck. Goals, household, investments and debts can be added later, at your pace, from the home screen.">Todo esto lo cambias cuando quieras en Perfil → Reparto de mi cheque. Metas, hogar, inversiones y deudas los agregas después, a tu ritmo.</div>
         <button class="lg-btn primary" onclick="finishSetup()">🎉 <span data-es="Entrar a la app" data-en="Enter the app">Entrar a la app</span></button>
         <button class="lg-btn ghost" onclick="wzGo(2)" data-es="← Volver" data-en="← Back">← Volver</button>
       </div>
@@ -528,6 +530,13 @@ function renderPlan() {
   box.innerHTML = m.parts.map(function (p) {
     return '<div class="pr"><span>' + PART_LABEL[p[0]][W.lang] + ' · ' + p[1] + '%</span><b>' + FT.money(W.income * p[1] / 100) + '</b></div>';
   }).join('');
+  // Reparto visual del cheque (aprobado por simulacion): conserva lo que el usuario movio si regresa y vuelve a entrar
+  var rpEl = document.getElementById('wReparto');
+  if (rpEl) {
+    if (W._rp) { var prev = W._rp.get(); W.savePct = prev.sp; W.payAuto = prev.a; }
+    var chk = W.freq === 'weekly' ? 4 : W.freq === 'biweekly' ? 2 : 1;
+    W._rp = FT.repartoMount(rpEl, { c: Math.round(W.income / chk), hogar: false, hint: true, sp: W.savePct != null ? W.savePct : 20, a: !!W.payAuto, freq: W.freq });
+  }
   var nm = (document.getElementById('wName').value || '').trim().split(' ')[0] || (googleUser.name || '').split(' ')[0];
   var t = document.getElementById('wReadyTitle');
   if (t) t.textContent = (W.lang === 'es' ? 'Todo listo' : 'All set') + (nm ? ', ' + nm : '');
@@ -616,6 +625,13 @@ function doFinishSetup() {
   var needsPct = pct('needs') || pct('spend');
   var wantsPct = pct('wants');
   var savingsPct = pct('savings');
+  // Lo que el usuario dejo en el reparto visual (ahorro automatico y registro automatico); necesidades y gustos se reajustan en la misma proporcion
+  if (W._rp) {
+    var rpv = W._rp.get(), rest = 100 - rpv.sp;
+    savingsPct = rpv.sp; W.payAuto = rpv.a;
+    var nn = needsPct, ww = wantsPct;
+    needsPct = (nn + ww) > 0 ? Math.round(rest * nn / (nn + ww) * 10) / 10 : rest; wantsPct = Math.round((rest - needsPct) * 10) / 10;
+  }
 
   var user = {
     name: name, email: W.email || googleUser.email || '', photo: W.avatar || '',

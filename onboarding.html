@@ -461,13 +461,13 @@ function obSplitHtml() {
   var inp = 'width:100%;box-sizing:border-box;min-width:0;background:#fff;border:1.5px solid var(--hair);border-radius:10px;padding:9px 10px;font-size:14px;font-family:var(--ui-font)';
   var lab = 'display:block;font-size:11px;font-weight:800;color:var(--text2);margin:0 0 3px';
   return '<div style="margin-top:10px;border-top:1px solid var(--hair);padding-top:10px"><b style="font-size:12.5px">' + (L ? '¿Qué parte de TU cheque va al hogar?' : 'What part of YOUR paycheck goes to the household?') + '</b>' +
-    '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:6px"><div><label for="obPayPct" style="' + lab + '">' + (L ? 'Gastos %' : 'Bills %') + '</label><input id="obPayPct" type="text" inputmode="decimal" style="' + inp + '" value="' + (parseFloat(h.payPctHogar) || 50) + '" oninput="obSplitInput()"></div>' +
+    '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:6px"><div><label for="obPayPct" style="' + lab + '">' + (L ? 'Gastos %' : 'Bills %') + '</label><input id="obPayPct" type="text" inputmode="decimal" style="' + inp + '" value="' + (FT.hogarPayPct(h)) + '" oninput="obSplitInput()"></div>' +
     '<div><label for="obSavePct" style="' + lab + '">' + (L ? 'Ahorro %' : 'Savings %') + '</label><input id="obSavePct" type="text" inputmode="decimal" style="' + inp + '" value="' + (h.saveHogarPct != null ? parseFloat(h.saveHogarPct) : 10) + '" oninput="obSplitInput()"></div></div>' +
     '<div id="obSplitPrev" style="font-size:12px;color:var(--text2);margin-top:6px;line-height:1.45">' + obSplitPrevText() + '</div>' +
     (pn ? '<div style="font-size:10.5px;color:var(--text3);margin-top:2px">' + (L ? 'Es solo tu cheque: ' + pn + ' pone el suyo en su teléfono.' : 'This is only your paycheck: ' + pn + ' sets theirs on their phone.') + '</div>' : '') + '</div>';
 }
 function obSplitPrevText() {
-  var L = FT.lang === 'es', h = FT.hogar(), u = FT.user(), inc = parseFloat(u.income) || 0, per = FT.checksPerMonth(u.payFreq), tot = Math.min(100, (parseFloat(h.payPctHogar) || 50) + (h.saveHogarPct != null ? parseFloat(h.saveHogarPct) : 10));
+  var L = FT.lang === 'es', h = FT.hogar(), u = FT.user(), inc = parseFloat(u.income) || 0, per = FT.checksPerMonth(u.payFreq), tot = Math.min(100, (FT.hogarPayPct(h)) + (h.saveHogarPct != null ? parseFloat(h.saveHogarPct) : 10));
   var fq = L ? { weekly: 'semanal', biweekly: 'quincenal', monthly: 'mensual' }[u.payFreq || 'monthly'] : { weekly: 'weekly', biweekly: 'biweekly', monthly: 'monthly' }[u.payFreq || 'monthly'];
   if (!inc) return L ? 'Cuando pongas tu ingreso (en Perfil) verás aquí cuánto es de cada cheque.' : 'Once you set your income (in Profile) you will see the per-paycheck amount here.';
   var chk = inc / per;
