@@ -76,8 +76,8 @@ function render() {
       var nm, sub = '';
       if (g.k === 'disp') { nm = esc(x.name) + (x.star ? ' ⭐' : ''); }
       else if (g.k === 'emerg') { nm = L ? 'Mi emergencia' : 'My emergency'; sub = x.inAcct ? (L ? 'dentro de ' : 'inside ') + esc(x.inAcct) : (L ? 'sin cuenta' : 'no account'); }
-      else if (g.k === 'inv') { nm = esc(x.name); sub = x.shares ? x.shares + (L ? ' acciones' : ' shares') : ''; }
-      else { nm = (x.emoji ? esc(x.emoji) + ' ' : '') + esc(x.name || (x.emerg ? (L ? 'Emergencia del hogar' : 'Household emergency') : '')); sub = x.inAcct ? (L ? 'dentro de ' : 'inside ') + esc(x.inAcct) : (L ? 'sin cuenta' : 'no account'); }
+      else if (g.k === 'inv') { nm = esc(x.name || (L ? 'Inversión' : 'Investment')); sub = x.shares ? x.shares + (L ? ' acciones' : ' shares') : ''; }
+      else { nm = (x.emoji ? esc(x.emoji) + ' ' : '') + esc(x.name || (x.emerg ? (L ? 'Emergencia del hogar' : 'Household emergency') : (x.goal ? (L ? 'Meta' : 'Goal') : (L ? 'Fondo' : 'Fund')))); sub = x.inAcct ? (L ? 'dentro de ' : 'inside ') + esc(x.inAcct) : (L ? 'sin cuenta' : 'no account'); }
       return '<div class="md-row" data-k="' + g.k + '"><div>' + nm + (sub ? '<small>' + sub + '</small>' : '') + '</div><b>' + m2(x.amt) + '</b></div>';
     }).join('') || '<div class="d-empty" style="padding:6px 2px">' + (L ? 'Nada todavía.' : 'Nothing yet.') + '</div>';
     var manage = g.k === 'disp' ? '<button class="md-lnk soft" data-manage="1" style="margin:2px 0 4px;padding:9px 12px"><span class="ic" style="font-size:16px">🏦</span><span class="tx" style="font-size:13px">' + (L ? 'Gestionar cuentas' : 'Manage accounts') + '</span><span class="go">›</span></button>' : '';
