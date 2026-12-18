@@ -359,6 +359,7 @@ function goToConfirm(data) {
 
   var catMap = { Supermercado: '🛒 Supermercado', Restaurantes: '🍔 Restaurantes', Gasolina: '⛽ Gasolina', Entretenimiento: '🎬 Entretenimiento', Salud: '💊 Salud', Ropa: '👕 Ropa', Viajes: '✈️ Viajes', Telefono: '📱 Teléfono/Internet', Renta: '🏠 Renta / Hipoteca', Mantenimiento: '🔧 Mantenimiento', Otros: '📦 Otros' };
   var select = document.getElementById('cfCat');
+  FT.catCustom().forEach(function (c) { var has = false; for (var j = 0; j < select.options.length; j++) if (select.options[j].value === c.name) has = true; if (!has) { var op = document.createElement('option'); op.value = c.name; op.textContent = c.name; select.appendChild(op); } });
   for (var i = 0; i < select.options.length; i++) { var o = select.options[i]; if (o.value.indexOf(data.cat) > -1 || o.text.indexOf(data.cat) > -1) { select.selectedIndex = i; break; } }
 
   var badge = document.getElementById('confBadge');

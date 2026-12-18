@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>FinTrack Pro · Recurrentes</title>
+<title>FinTrack Pro · Programados</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="theme-color" content="#1A7A4A">
@@ -69,7 +69,7 @@ function render() {
   var total = active.filter(function (i) { return i.pk !== 'transferencia'; }).reduce(function (a, i) { return a + toMonthly(i); }, 0);
   var items = filterMode === 'all' ? all : all.filter(function (i) { return i.pk === filterMode; });
 
-  var h = '<div class="ft-card">' +
+  var h = '<div class="ft-card" style="border-top:3px solid var(--g-main);box-shadow:0 14px 30px -14px rgba(20,20,30,.24),inset 0 1px 0 #fff">' +
     '<div style="font-size:11px;color:var(--text3);font-weight:700;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">' + (L ? 'Total recurrente activo' : 'Total active recurring payments') + '</div>' +
     '<div class="ft-num" style="font-size:30px">' + FT.money(total) + '<span style="font-size:13px;color:var(--text3);font-weight:600">/' + (L ? 'mes' : 'mo') + '</span></div>' +
     '<div style="font-size:11px;color:var(--text3);margin-top:4px">' + all.length + ' ' + (L ? 'recurrente(s) en total · ' : ('recurring ' + (all.length === 1 ? 'item' : 'items') + ' total · ')) + active.length + ' ' + (L ? 'activo(s)' : 'active') + '</div></div>';
@@ -192,7 +192,7 @@ function openManage(uid) {
 }
 
 document.addEventListener('ft:ready', function () {
-  var t = function () { return FT.lang === 'es' ? 'Recurrentes' : 'Recurring'; };
+  var t = function () { return FT.lang === 'es' ? 'Programados' : 'Scheduled'; };
   var sh = FT.shell({ active: '', title: t() });
   document.addEventListener('ft:langchange', function () { sh.setTitle(t()); render(); });
   document.addEventListener('ft:datachanged', render);
