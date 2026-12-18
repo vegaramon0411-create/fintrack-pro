@@ -159,32 +159,12 @@ function limits() {
   var savingsPct = u.savingsPct != null ? u.savingsPct : 20;
   return { base: base, needs: base * needsPct / 100, wants: base * wantsPct / 100, savings: base * savingsPct / 100, income: income };
 }
+// Bloque 2 (dic-2026): el Patrimonio usa el MISMO calculo que Mi dinero (FT.myMoney), para que nunca
+// haya dos numeros distintos de "cuanto tengo". Agrupado por para que es el dinero: nada se cuenta dos veces.
 function patrimonio() {
-  var invVal = FT.investments().reduce(function (s, i) { return s + FT.investmentValue(i); }, 0);
-  var mk = monthKey();
-  var inc = FT.txsCounted().filter(function (t) { return t.type === 'ingreso' && String(t.date || '').slice(0, 7) === mk; });
-  // 19-oct-2026: misma regla que FT.personalAvailable() -- solo 'cheque' se
-  // reparte; el resto es 100% tuyo; 'venta' no cuenta (no es dinero nuevo).
-  var cheque = inc.filter(function (t) { return t.incomeKind === 'cheque'; }).reduce(function (s, t) { return s + (parseFloat(t.amount) || 0); }, 0);
-  var extra = inc.filter(function (t) { return t.incomeKind !== 'cheque' && t.incomeKind !== 'venta'; }).reduce(function (s, t) { return s + (parseFloat(t.amount) || 0); }, 0);
-  var t = totals();
-  // QA 29-sep-2026: si adelantas un gasto de hogar con tu cuenta PERSONAL,
-  // ese dinero también sale de tu patrimonio -- no solo de tu presupuesto
-  // 15-oct-2026: mismo criterio de separación total por etiqueta que
-  // totals() ya usa -- ningún gasto/ahorro/inversión marcado hogar:true
-  // toca tu patrimonio personal, sin importar con qué cuenta se pagó
-  // (t.needs/t.wants/t.personalAhorro/t.inversion ya lo excluyen por
-  // completo desde totals()).
-  var disp = cheque * FT.personalPct() / 100 + extra - t.needs - t.wants - t.personalAhorro - t.inversion;
-  return {
-    total: FT.savingsBalance() + FT.emergencyBalance() + invVal + (FT.hogarConnected() ? disp : Math.max(0, disp)),
-    parts: [
-      [FT.lang === 'es' ? 'Ahorro libre' : 'Free savings', FT.savingsBalance()],
-      [FT.lang === 'es' ? 'Fondo de emergencia' : 'Emergency fund', FT.emergencyBalance()],
-      [FT.lang === 'es' ? 'Inversiones' : 'Investments', invVal],
-      [FT.lang === 'es' ? 'Disponible personal' : 'Personal available', disp]
-    ]
-  };
+  var M = FT.myMoney(), L = FT.lang === 'es';
+  var names = { disp: L ? 'Disponible en cuentas' : 'Available in accounts', ahorro: L ? 'Ahorro' : 'Savings', emerg: L ? 'Fondo de emergencia' : 'Emergency fund', hogarin: L ? 'Del hogar en mis cuentas' : 'Household money in my accounts', inv: L ? 'Inversiones' : 'Investments' };
+  return { total: M.total, parts: M.groups.filter(function (g) { return g.k !== 'hogarin' || g.total > 0.004; }).map(function (g) { return [names[g.k], g.total]; }) };
 }
 // 12-oct-2026, a petición de Ramón: "necesito que todo esté registrado
 // para poder analizar cuánto se va de mi presupuesto" -- esta función y
@@ -436,7 +416,6 @@ function render() {
       (dl > 0 ? '<div class="d-bud-day">' + FT.money(budPerDay, { cents: true }) + ' / ' + (es ? 'día disponible · ' + dl + ' días restantes' : 'day available · ' + dl + ' days left') + '</div>' : '') +
     '</div>' +
 
-    (HERO_VIEW === 1 ? '' : emergPersonalCardHTML(es)) +
     '<div class="ft-section">' +
       (autoChequeCardHTML(es) || startCardHTML(es)) +
       '<div class="ft-tabs">' +
@@ -497,27 +476,6 @@ function render() {
 }
 
 /* Próximos (20-oct-2026): gastos/ingresos con fecha futura, todavía no mueven cuentas ni presupuesto. */
-/* Mi emergencia: una sola fila compacta (sin etiqueta ni botón grande); al tocarla se abre el detalle con Depositar. Sale azul = solo mía. */
-function emergPersonalCardHTML(es) {
-  var bal = FT.emergencyBalance();
-  return '<button type="button" class="tap" onclick="openEmergPersonal()" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;font-family:inherit;color:inherit;cursor:pointer;padding:11px 12px;margin-bottom:12px;background:var(--card,#fff);border:1px solid var(--hair);border-radius:12px">' +
-    '<span style="font-size:15px">🛡️</span><span style="flex:1;min-width:0;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--blue);margin-right:6px"></span>' + (es ? 'Mi emergencia' : 'My emergency') + '</span>' +
-    '<span class="ft-num" style="font-size:14px">' + FT.money(bal, { cents: true }) + '</span><span style="color:var(--text3)">›</span></button>';
-}
-function openEmergPersonal() {
-  var es = FT.lang === 'es', bal = FT.emergencyBalance();
-  var hist = (FT.emergencyHist() || []).filter(function (h) { return (h.tipo || 'deposito') === 'deposito'; }).sort(function (x, y) { return String(y.date || '').localeCompare(String(x.date || '')); }).slice(0, 3);
-  FT.sheet({
-    title: '🛡️ ' + (es ? 'Mi emergencia' : 'My emergency'),
-    html: '<div style="font-size:11px;color:var(--text3);margin-bottom:6px"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--blue);margin-right:6px"></span>' + (es ? 'Solo mía · tu pareja no la ve' : 'Only mine · your partner cannot see it') + '</div>' +
-      '<div class="ft-num" style="font-size:26px">' + FT.money(bal, { cents: true }) + '</div>' +
-      (hist.length ? '<div style="font-size:11px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin:12px 0 2px">' + (es ? 'Últimos depósitos' : 'Latest deposits') + '</div>' + hist.map(function (h) { return '<div class="ft-row"><span class="k">' + FT.date(h.date) + '</span><span class="v">+' + FT.money(parseFloat(h.amount) || 0, { cents: true }) + '</span></div>'; }).join('') : ''),
-    actions: [
-      { label: (es ? '＋ Depositar' : '＋ Deposit'), primary: true, onClick: function () { FT.openEntry('ahorro', { dest: 'emergencia' }); } },
-      { label: es ? 'Ver historial completo' : 'See full history', onClick: function () { FT.go('emergencia.html'); } }
-    ]
-  });
-}
 function pendingBlockHTML(es) {
   var all = FT.txs().filter(FT.isPending).sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); }), list = all.slice(0, 5);
   if (!list.length) return '';

@@ -1950,6 +1950,37 @@ FT.undoCobertura = function (cobId) {
   FT.saveData(d);
 };
 
+/** "Cuanto tengo" (bloque 2): UN solo calculo para Mi dinero y el Patrimonio del Inicio.
+ *  Se agrupa por PARA QUE es el dinero, no por donde esta: lo apartado dentro de una cuenta
+ *  (fondos, emergencia, metas) cuenta SOLO en su grupo y la cuenta aporta nada mas su saldo libre.
+ *  Asi nada se suma dos veces. Las cuentas conjuntas y lo que debes quedan fuera del total. */
+FT.myMoney = function () {
+  var accts = FT.checking().filter(function (a) { return !a.hogar; });
+  var ids = {}; accts.forEach(function (a) { ids[String(a.id)] = a; });
+  var nameOf = function (id) { var a = id != null ? ids[String(id)] : null; return a ? a.name : null; };
+  var num = function (x) { return parseFloat(x) || 0; };
+  var disp = accts.map(function (a) { return { name: a.name, amt: FT.accountFree(a), star: a.id === (FT.user() || {}).defaultAccountId }; });
+  var ahorro = [];
+  FT.savingsFunds().forEach(function (f) { ahorro.push({ name: f.name, emoji: f.emoji, amt: num(f.actual), inAcct: nameOf(f.accountId) }); });
+  FT.goals().forEach(function (g) { ahorro.push({ name: g.name || g.nombre || '', emoji: g.icon || '🎯', amt: num(g.saved), inAcct: nameOf(g.accountId), goal: true }); });
+  var emerg = [{ name: null, amt: FT.emergencyBalance(), inAcct: nameOf(FT.emergencyAccountId()) }];
+  var hf = FT.hogarFondos(), hogarIn = [];
+  if (hf.emerg && nameOf(hf.emerg.accountId)) hogarIn.push({ name: null, amt: num(hf.emerg.actual), inAcct: nameOf(hf.emerg.accountId), emerg: true });
+  (hf.metas || []).forEach(function (m) { if (nameOf(m.accountId)) hogarIn.push({ name: m.nombre, amt: num(m.actual), inAcct: nameOf(m.accountId) }); });
+  var inv = FT.investments().map(function (i) { return { name: i.ticker || i.name || '', amt: FT.investmentValue(i), shares: parseFloat(i.shares) || 0 }; });
+  var sum = function (l) { return l.reduce(function (s, x) { return s + x.amt; }, 0); };
+  var groups = [
+    { k: 'disp', items: disp, total: sum(disp) },
+    { k: 'ahorro', items: ahorro, total: sum(ahorro) },
+    { k: 'emerg', items: emerg, total: sum(emerg) },
+    { k: 'hogarin', items: hogarIn, total: sum(hogarIn) },
+    { k: 'inv', items: inv, total: sum(inv) }
+  ];
+  var total = groups.reduce(function (s, g) { return s + g.total; }, 0);
+  var debt = FT.debts().reduce(function (s, d) { return s + num(d.balance); }, 0);
+  var joint = FT.hogarJointAccounts().reduce(function (s, a) { return s + FT.accountTotal(a); }, 0) + FT.partnerJointAccounts().reduce(function (s, a) { return s + (parseFloat(a.amount) || 0); }, 0);
+  return { groups: groups, total: total, debt: debt, joint: joint, jointCount: FT.hogarJointAccounts().length + FT.partnerJointAccounts().length };
+};
 /** Disponible personal del mes en curso (solo cheques ya recibidos × % personal). */
 FT.personalAvailable = function () {
   var mk = new Date().toISOString().slice(0, 7);
