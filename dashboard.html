@@ -159,32 +159,12 @@ function limits() {
   var savingsPct = u.savingsPct != null ? u.savingsPct : 20;
   return { base: base, needs: base * needsPct / 100, wants: base * wantsPct / 100, savings: base * savingsPct / 100, income: income };
 }
+// Bloque 2 (dic-2026): el Patrimonio usa el MISMO calculo que Mi dinero (FT.myMoney), para que nunca
+// haya dos numeros distintos de "cuanto tengo". Agrupado por para que es el dinero: nada se cuenta dos veces.
 function patrimonio() {
-  var invVal = FT.investments().reduce(function (s, i) { return s + FT.investmentValue(i); }, 0);
-  var mk = monthKey();
-  var inc = FT.txsCounted().filter(function (t) { return t.type === 'ingreso' && String(t.date || '').slice(0, 7) === mk; });
-  // 19-oct-2026: misma regla que FT.personalAvailable() -- solo 'cheque' se
-  // reparte; el resto es 100% tuyo; 'venta' no cuenta (no es dinero nuevo).
-  var cheque = inc.filter(function (t) { return t.incomeKind === 'cheque'; }).reduce(function (s, t) { return s + (parseFloat(t.amount) || 0); }, 0);
-  var extra = inc.filter(function (t) { return t.incomeKind !== 'cheque' && t.incomeKind !== 'venta'; }).reduce(function (s, t) { return s + (parseFloat(t.amount) || 0); }, 0);
-  var t = totals();
-  // QA 29-sep-2026: si adelantas un gasto de hogar con tu cuenta PERSONAL,
-  // ese dinero también sale de tu patrimonio -- no solo de tu presupuesto
-  // 15-oct-2026: mismo criterio de separación total por etiqueta que
-  // totals() ya usa -- ningún gasto/ahorro/inversión marcado hogar:true
-  // toca tu patrimonio personal, sin importar con qué cuenta se pagó
-  // (t.needs/t.wants/t.personalAhorro/t.inversion ya lo excluyen por
-  // completo desde totals()).
-  var disp = cheque * FT.personalPct() / 100 + extra - t.needs - t.wants - t.personalAhorro - t.inversion;
-  return {
-    total: FT.savingsBalance() + FT.emergencyBalance() + invVal + (FT.hogarConnected() ? disp : Math.max(0, disp)),
-    parts: [
-      [FT.lang === 'es' ? 'Ahorro libre' : 'Free savings', FT.savingsBalance()],
-      [FT.lang === 'es' ? 'Fondo de emergencia' : 'Emergency fund', FT.emergencyBalance()],
-      [FT.lang === 'es' ? 'Inversiones' : 'Investments', invVal],
-      [FT.lang === 'es' ? 'Disponible personal' : 'Personal available', disp]
-    ]
-  };
+  var M = FT.myMoney(), L = FT.lang === 'es';
+  var names = { disp: L ? 'Disponible en cuentas' : 'Available in accounts', ahorro: L ? 'Ahorro' : 'Savings', emerg: L ? 'Fondo de emergencia' : 'Emergency fund', hogarin: L ? 'Del hogar en mis cuentas' : 'Household money in my accounts', inv: L ? 'Inversiones' : 'Investments' };
+  return { total: M.total, parts: M.groups.filter(function (g) { return g.k !== 'hogarin' || g.total > 0.004; }).map(function (g) { return [names[g.k], g.total]; }) };
 }
 // 12-oct-2026, a petición de Ramón: "necesito que todo esté registrado
 // para poder analizar cuánto se va de mi presupuesto" -- esta función y
@@ -436,7 +416,6 @@ function render() {
       (dl > 0 ? '<div class="d-bud-day">' + FT.money(budPerDay, { cents: true }) + ' / ' + (es ? 'día disponible · ' + dl + ' días restantes' : 'day available · ' + dl + ' days left') + '</div>' : '') +
     '</div>' +
 
-    (HERO_VIEW === 1 ? '' : emergPersonalCardHTML(es)) +
     '<div class="ft-section">' +
       (autoChequeCardHTML(es) || startCardHTML(es)) +
       '<div class="ft-tabs">' +
