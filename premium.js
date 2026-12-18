@@ -3730,12 +3730,93 @@ FT.runAutomations = function () {
         y como fallback del "＋" contextual). Maneja todas las escrituras
         cruzadas (ahorro, emergencia, inversión, suscripción/servicio).
    ───────────────────────────────────────────────────────────────────────── */
-FT.entryCategoryType = function (cat) {
-  cat = String(cat || '');
-  var NEEDS = ['Supermercado','Renta','Hipoteca','Gasolina','Salud','Teléfono','Internet','Mantenimiento','Deudas','Hogar','Luz','Agua','Gas','Servicio','Servicios'];
-  for (var i = 0; i < NEEDS.length; i++) if (cat.indexOf(NEEDS[i]) > -1) return 'needs';
+/* ── Categorias en un solo lugar (bloque 4, dic-2026) ──
+   Una sola lista (las 11 de siempre, mismos nombres guardados para no tocar tus datos) + las que tu crees.
+   Cada una es Necesidad o Gusto; un toque cambia el grupo. Se compara por NOMBRE EXACTO (sin emoji ni mayusculas),
+   ya no por "contiene la palabra" (asi "Gastos del perro" ya no cuenta como Necesidad por llevar "Gas"). */
+FT.CATS = [
+  { es: '🛒 Supermercado', en: '🛒 Grocery', g: 'needs', alias: ['grocery', 'groceries'] },
+  { es: '🍔 Restaurantes', en: '🍔 Restaurants', g: 'wants', alias: ['restaurants', 'restaurante'] },
+  { es: '💊 Salud', en: '💊 Health', g: 'needs', alias: ['health'] },
+  { es: '⛽ Gasolina', en: '⛽ Gas', g: 'needs', alias: ['gas', 'fuel'] },
+  { es: '🏠 Renta / Hipoteca', en: '🏠 Rent / Mortgage', g: 'needs', alias: ['renta', 'hipoteca', 'rent', 'mortgage', 'rent/mortgage'] },
+  { es: '📱 Teléfono/Internet', en: '📱 Phone/Internet', g: 'needs', alias: ['teléfono', 'telefono', 'internet', 'phone', 'phone / internet', 'teléfono / internet'] },
+  { es: '🎬 Entretenimiento', en: '🎬 Entertainment', g: 'wants', alias: ['entertainment'] },
+  { es: '👕 Ropa', en: '👕 Clothing', g: 'wants', alias: ['clothing', 'clothes'] },
+  { es: '✈️ Viajes', en: '✈️ Travel', g: 'wants', alias: ['travel'] },
+  { es: '🔧 Mantenimiento', en: '🔧 Maintenance', g: 'needs', alias: ['maintenance'] },
+  { es: '📦 Otros', en: '📦 Other', g: 'wants', alias: ['other', 'others'] }
+];
+// otros nombres que la app ya guardaba (servicios, deudas, hogar) y siempre fueron Necesidad
+var _CAT_NEEDS_EXTRA = ['luz', 'agua', 'gas natural', 'servicio', 'servicios', 'deudas', 'hogar', 'electricity', 'water', 'utilities', 'utility', 'debts', 'household'];
+function _catNorm(c) { return String(c == null ? '' : c).replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+FT.catCustom = function () { var l = FT.get('ft_cats_custom', []); return Array.isArray(l) ? l.filter(function (x) { return x && x.name; }) : []; };
+FT.catOverrides = function () { var o = FT.get('ft_cats_group', {}); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; };
+/** 'needs' o 'wants' para una categoria guardada (en espanol o ingles, con o sin emoji). */
+FT.catGroup = function (cat) {
+  var k = _catNorm(cat); if (!k) return 'wants';
+  var ov = FT.catOverrides(); if (ov[k] === 'needs' || ov[k] === 'wants') return ov[k];
+  for (var i = 0; i < FT.CATS.length; i++) { var c = FT.CATS[i]; if (_catNorm(c.es) === k || _catNorm(c.en) === k || c.alias.indexOf(k) > -1) return c.g; }
+  var cu = FT.catCustom().find(function (x) { return _catNorm(x.name) === k; }); if (cu) return cu.group === 'needs' ? 'needs' : 'wants';
+  if (_CAT_NEEDS_EXTRA.indexOf(k) > -1) return 'needs';
   return 'wants';
 };
+/** Lista unica para los selectores: [{ value (lo que se guarda), text (en tu idioma), group }]. */
+FT.catOptions = function () {
+  var L = FT.lang === 'es';
+  return FT.CATS.map(function (c) { return { value: c.es, text: L ? c.es : c.en, group: FT.catGroup(c.es), builtin: true }; })
+    .concat(FT.catCustom().map(function (c) { return { value: c.name, text: c.name, group: FT.catGroup(c.name), builtin: false }; }));
+};
+FT.catSelectHTML = function (selected) {
+  return FT.catOptions().map(function (o) { return '<option value="' + _escH(o.value) + '"' + (o.value === selected ? ' selected' : '') + '>' + _escH(o.text) + '</option>'; }).join('');
+};
+FT.setCatGroup = function (cat, group) {
+  var ov = FT.catOverrides(); ov[_catNorm(cat)] = group === 'needs' ? 'needs' : 'wants'; FT.set('ft_cats_group', ov);
+  var cu = FT.catCustom(); cu.forEach(function (x) { if (_catNorm(x.name) === _catNorm(cat)) x.group = ov[_catNorm(cat)]; }); FT.set('ft_cats_custom', cu);
+  FT._changed();
+};
+/** Agrega una categoria propia. Devuelve false si el nombre esta vacio o ya existe. */
+FT.addCustomCat = function (name, group) {
+  name = String(name || '').trim().slice(0, 30); if (!_catNorm(name)) return false;
+  var k = _catNorm(name);
+  if (FT.CATS.some(function (c) { return _catNorm(c.es) === k || _catNorm(c.en) === k; }) || FT.catCustom().some(function (x) { return _catNorm(x.name) === k; })) return false;
+  var cu = FT.catCustom(); cu.push({ name: (/^[^\p{L}\p{N}]/u.test(name) ? '' : '🏷️ ') + name, group: group === 'needs' ? 'needs' : 'wants' }); FT.set('ft_cats_custom', cu); FT._changed(); return true;
+};
+FT.removeCustomCat = function (name) { FT.set('ft_cats_custom', FT.catCustom().filter(function (x) { return x.name !== name; })); FT._changed(); };
+/** Hoja "Mis categorias": Necesidades y Gustos; tocar una la pasa de grupo; crear la tuya. */
+FT.openCategories = function (o) {
+  o = o || {}; var L = FT.lang === 'es';
+  var chip = function (c) {
+    return '<button type="button" class="tap" data-cat="' + _escH(c.value) + '" style="display:inline-flex;align-items:center;gap:6px;border:1px solid var(--hair);background:var(--white);border-radius:99px;padding:8px 12px;margin:0 6px 8px 0;font-family:inherit;font-size:13px;font-weight:800;color:var(--ink);box-shadow:0 5px 10px -7px rgba(20,20,30,.3)">' + _escH(c.text) + '</button>';
+  };
+  var render = function () {
+    var opts = FT.catOptions(), sec = function (g, title, sub) {
+      return '<div class="ft-card" style="margin-top:12px;border-top:3px solid ' + (g === 'needs' ? 'var(--g-main)' : '#E0A92B') + '"><div style="font-weight:900;font-size:14px">' + title + '</div><div style="font-size:11.5px;color:var(--text3);margin:2px 0 10px">' + sub + '</div>' + (opts.filter(function (x) { return x.group === g; }).map(chip).join('') || '<div style="font-size:12px;color:var(--text3)">' + (L ? 'Ninguna' : 'None') + '</div>') + '</div>';
+    };
+    return '<div style="font-size:12.5px;color:var(--text2)">' + (L ? 'Toca una categoría para pasarla de grupo. Así se cuentan tus gastos en el presupuesto.' : 'Tap a category to move it between groups. This is how your spending is counted in the budget.') + '</div>' +
+      sec('needs', L ? 'Necesidades' : 'Needs', L ? 'Lo que no puedes dejar de pagar' : "What you can't skip") + sec('wants', L ? 'Gustos' : 'Wants', L ? 'Lo que eliges' : 'What you choose') +
+      '<div class="ft-card" style="margin-top:12px"><div style="font-weight:900;font-size:14px;margin-bottom:8px">＋ ' + (L ? 'Nueva categoría' : 'New category') + '</div>' +
+      '<input id="ctNew" class="ft-input" maxlength="30" placeholder="' + (L ? 'Nombre, por ejemplo Mascotas' : 'Name, for example Pets') + '" style="width:100%;margin-bottom:8px">' +
+      '<div style="display:flex;gap:6px;margin-bottom:8px"><button type="button" class="ft-btn ft-btn-ghost tap" data-ng="needs" style="flex:1">' + (L ? 'Necesidad' : 'Need') + '</button><button type="button" class="ft-btn ft-btn-ghost tap on" data-ng="wants" style="flex:1;border-color:var(--g-main)">' + (L ? 'Gusto' : 'Want') + '</button></div>' +
+      '<button type="button" class="ft-btn ft-btn-primary tap" id="ctAdd" style="width:100%">' + (L ? 'Agregar' : 'Add') + '</button></div>';
+  };
+  var ov = FT.sheet({ title: '🏷️ ' + (L ? 'Mis categorías' : 'My categories'), html: render() });
+  var body = function () { return ov.querySelector('.ft-sheet-body') || ov; };
+  var ng = 'wants';
+  var wire = function () {
+    var b = body();
+    b.querySelectorAll('[data-cat]').forEach(function (x) { x.onclick = function () { var c = x.getAttribute('data-cat'); FT.setCatGroup(c, FT.catGroup(c) === 'needs' ? 'wants' : 'needs'); redraw(); o.onDone && o.onDone(); }; });
+    b.querySelectorAll('[data-ng]').forEach(function (x) { x.onclick = function () { ng = x.getAttribute('data-ng'); b.querySelectorAll('[data-ng]').forEach(function (y) { y.style.borderColor = y === x ? 'var(--g-main)' : ''; }); }; });
+    var add = b.querySelector('#ctAdd'); if (add) add.onclick = function () {
+      var inp = b.querySelector('#ctNew');
+      if (!FT.addCustomCat(inp.value, ng)) { FT.toast(L ? 'Escribe un nombre que no exista ya' : 'Enter a name that does not exist yet'); return; }
+      redraw(); o.onDone && o.onDone();
+    };
+  };
+  var redraw = function () { var b = body(); b.innerHTML = render(); wire(); };
+  wire();
+};
+FT.entryCategoryType = function (cat) { return FT.catGroup(cat); };
 
 /**
  * FT.addEntry(o) — o: { type, desc, amount, date, note, cat, hogar, dest,
@@ -4014,9 +4095,8 @@ function openEntry(type, preset) {
   var es = FT.lang === 'es';
   var isServ = type === 'servicio';
   var realType = isServ ? 'suscripcion' : type;
-  var CATS = ['🛒 Supermercado', '🍔 Restaurantes', '💊 Salud', '⛽ Gasolina', '🏠 Renta / Hipoteca', '📱 Teléfono/Internet', '🎬 Entretenimiento', '👕 Ropa', '✈️ Viajes', '🔧 Mantenimiento', '📦 Otros'];
   var extra = '';
-  if (realType === 'gasto' || realType === 'hipoteca') extra += '<div class="ft-field"><label>' + (es ? 'Categoría' : 'Category') + '</label><select id="eCat">' + CATS.map(function (c) { return '<option>' + c + '</option>'; }).join('') + '</select></div>';
+  if (realType === 'gasto' || realType === 'hipoteca') extra += '<div class="ft-field"><label>' + (es ? 'Categoría' : 'Category') + '</label><select id="eCat">' + FT.catSelectHTML() + '</select></div>';
   var hogarAccts = FT.checking().filter(function (a) { return a.hogar; });
   // Cuentas como base (Fase 1): un gasto PERSONAL (no solo de hogar) también
   // puede elegir de qué cuenta sale -- predeterminada (FT.user().
@@ -5793,14 +5873,14 @@ function _editTxDetail(tx) {
   }
   // A2 (7-dic-2026): categoría, cuenta y ámbito también se pueden cambiar. La cuenta solo en movimientos que la mueven por sí mismos
   // (no cheques con su fila, aportes de un cheque, transferencias, coberturas ni abonos pagados desde un fondo).
-  var EDIT_CATS = ['🛒 Supermercado', '🍔 Restaurantes', '💊 Salud', '⛽ Gasolina', '🏠 Renta / Hipoteca', '📱 Teléfono/Internet', '🎬 Entretenimiento', '👕 Ropa', '✈️ Viajes', '🔧 Mantenimiento', '📦 Otros'];
+  var EDIT_CATS = FT.catOptions().map(function (c) { return c.value; });
   var isSpend = tx.type === 'gasto' || tx.type === 'suscripcion' || tx.type === 'hipoteca';
   var hasChequeRowE = tx.type === 'ingreso' && FT.cheques().some(function (c) { return String(c.txId) === String(tx.id); });
   var acctEditable = (isSpend || (tx.type === 'ingreso' && tx.incomeKind !== 'cobertura' && !hasChequeRowE)) && !tx.chequeId && !tx.cobId && !tx.fundSource && !tx.aporteManual && !tx.fromRef;
   var jointA = FT.checking().filter(function (a) { return a.hogar; }), myA = FT.checking().filter(function (a) { return !a.hogar; });
   var scopeEditable = (isSpend || tx.type === 'inversion') && (FT.hogarConnected() || jointA.length) && !tx._partner;
   var curCat = tx.cat || '';
-  var catHtml = isSpend ? '<div class="ft-field"><label>' + (es ? 'Categoría' : 'Category') + '</label><select id="etCat">' + (EDIT_CATS.indexOf(curCat) < 0 && curCat ? '<option selected>' + _escH(curCat) + '</option>' : '') + EDIT_CATS.map(function (k) { return '<option' + (k === curCat ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select></div>' : '';
+  var catHtml = isSpend ? '<div class="ft-field"><label>' + (es ? 'Categoría' : 'Category') + '</label><select id="etCat">' + (EDIT_CATS.indexOf(curCat) < 0 && curCat ? '<option selected>' + _escH(curCat) + '</option>' : '') + FT.catSelectHTML(curCat) + '</select></div>' : '';
   var optA = function (a) { return '<option value="' + _escH(a.id) + '"' + (String(a.id) === String(tx.checkingAccountId) ? ' selected' : '') + '>' + _escH(a.name) + ' (' + FT.money(FT.accountFree(a), { cents: true }) + ')</option>'; };
   var acctHtml = acctEditable && (myA.length || jointA.length) ? '<div class="ft-field"><label>' + (tx.type === 'ingreso' ? (es ? '¿A qué cuenta llegó?' : 'Which account did it land in?') : (es ? '¿De qué cuenta se pagó?' : 'Paid from which account?')) + '</label><select id="etAcct"><option value="">' + (es ? 'Ninguna (efectivo / sin registrar)' : 'None (cash / untracked)') + '</option>' +
     (myA.length ? '<optgroup label="' + (es ? 'Mis cuentas' : 'My accounts') + '">' + myA.map(optA).join('') + '</optgroup>' : '') + (jointA.length ? '<optgroup label="' + (es ? 'Cuentas del hogar' : 'Household accounts') + '">' + jointA.map(optA).join('') + '</optgroup>' : '') + '</select>' +

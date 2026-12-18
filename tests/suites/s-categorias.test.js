@@ -1,0 +1,40 @@
+/* Categorias en un solo lugar (bloque 4): grupo por nombre EXACTO, categorias propias, cambio de grupo, selectores. */
+module.exports = async function (t, lib) {
+  var user = { name: 'Ramon Vega', email: 'ramon@test.com', lang: 'es', currency: 'USD' };
+  var r = await lib.load('/perfil.html', { ls: { ft_user: user } });
+  var FT = r.w.FT, d = r.d;
+  await lib.sleep(300);
+  t.check('Supermercado y Renta son Necesidad, Restaurantes es Gusto', FT.catGroup('🛒 Supermercado') === 'needs' && FT.catGroup('🏠 Renta / Hipoteca') === 'needs' && FT.catGroup('🍔 Restaurantes') === 'wants');
+  t.check('"Gastos del perro" ya NO cuenta como Necesidad por llevar "Gas"', FT.catGroup('🐶 Gastos del perro') === 'wants' && FT.catGroup('Gastos hormiga') === 'wants');
+  t.check('los nombres en ingles cuentan igual (antes caian en Gusto)', FT.catGroup('🛒 Grocery') === 'needs' && FT.catGroup('🏠 Rent / Mortgage') === 'needs' && FT.catGroup('🎬 Entertainment') === 'wants');
+  t.check('los nombres viejos de servicios siguen siendo Necesidad', FT.catGroup('Luz') === 'needs' && FT.catGroup('Servicios') === 'needs' && FT.catGroup('Deudas') === 'needs');
+  t.check('entryCategoryType usa la misma regla', FT.entryCategoryType('⛽ Gasolina') === 'needs' && FT.entryCategoryType('📦 Otros') === 'wants');
+  t.check('una categoria propia se agrega como Necesidad o Gusto', FT.addCustomCat('Mascotas', 'needs') === true && FT.catGroup('🏷️ Mascotas') === 'needs');
+  t.check('no deja duplicar ni agregar una de las de siempre', FT.addCustomCat('mascotas', 'wants') === false && FT.addCustomCat('Supermercado', 'wants') === false && FT.addCustomCat('  ', 'wants') === false);
+  FT.setCatGroup('🍔 Restaurantes', 'needs');
+  t.check('un toque pasa una categoria de grupo', FT.catGroup('🍔 Restaurantes') === 'needs' && FT.catGroup('Restaurantes') === 'needs');
+  FT.setCatGroup('🛒 Supermercado', 'wants');
+  t.check('tambien las de siempre se pueden pasar a Gusto', FT.catGroup('🛒 Supermercado') === 'wants');
+  var opts = FT.catOptions();
+  t.check('el selector trae las 11 + la propia', opts.length === 12 && opts.some(function (o) { return o.value === '🏷️ Mascotas'; }));
+  FT.setLang && FT.setLang('en');
+  t.check('en ingles el texto sale en ingles pero se guarda igual', FT.catOptions()[0].text === '🛒 Grocery' && FT.catOptions()[0].value === '🛒 Supermercado');
+  FT.setLang && FT.setLang('es');
+  FT.openCategories({}); await lib.sleep(200);
+  var sh = d.querySelectorAll('.ft-sheet-body'); sh = sh[sh.length - 1];
+  t.check('la hoja Mis categorias muestra los dos grupos', /Necesidades/.test(sh.textContent) && /Gustos/.test(sh.textContent) && /Mascotas/.test(sh.textContent));
+  lib.click(r.w, sh.querySelector('[data-cat="🏷️ Mascotas"]')); await lib.sleep(100);
+  t.check('tocar en la hoja cambia el grupo', FT.catGroup('🏷️ Mascotas') === 'wants');
+  var sh2 = d.querySelectorAll('.ft-sheet-body'); sh2 = sh2[sh2.length - 1]; sh2.querySelector('#ctNew').value = 'Regalos';
+  lib.click(r.w, sh2.querySelector('#ctAdd')); await lib.sleep(100);
+  t.check('crear desde la hoja la agrega', FT.catCustom().some(function (c) { return /Regalos/.test(c.name); }));
+  t.check('el boton existe en Perfil', /Mis categor/.test(d.querySelector('.ft-page').textContent));
+  r.close && r.close();
+  // el formulario de nuevo gasto usa la lista central
+  var r2 = await lib.load('/dashboard.html', { ls: { ft_user: user, ft_cats_custom: [{ name: '🏷️ Mascotas', group: 'needs' }] } });
+  await lib.sleep(300);
+  r2.w.FT.openEntry('gasto'); await lib.sleep(300);
+  var sel = r2.d.querySelector('#eCat');
+  t.check('el gasto nuevo ofrece las propias', !!sel && /Mascotas/.test(sel.textContent) && sel.options.length === 12, sel && sel.options.length);
+  r2.close && r2.close();
+};
