@@ -7734,4 +7734,30 @@ window.creditsLeft = FT.creditsLeft;
 window.useCredit = FT.useCredit;
 window.addExtraCredits = FT.addExtraCredits;
 
+/* ── Pantalla de carga + app instalable (dic-2026, logo Opcion 3) ──
+   Fondo verde liso con el nombre en blanco; el subrayado se dibuja y sube, y todo se difumina hacia la app.
+   Solo se ve al abrir la app instalada (pantalla de inicio) y UNA vez por sesion; en el navegador normal no estorba. */
+FT.showSplash = function (force) {
+  try {
+    if (document.getElementById('ft-splash')) return;
+    var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+    if (!force && !standalone) return;
+    if (!force) { if (sessionStorage.getItem('ft_splash_seen')) return; sessionStorage.setItem('ft_splash_seen', '1'); }
+    var st = document.createElement('style');
+    st.textContent = '#ft-splash{position:fixed;inset:0;z-index:99999;background:#1A7A4A;display:flex;align-items:center;justify-content:center;pointer-events:none;animation:ftsp-out .45s ease 1.25s forwards}' +
+      '#ft-splash svg{width:min(70vw,320px);height:auto}#ft-splash path{stroke-dasharray:200;stroke-dashoffset:200;animation:ftsp-dr .9s cubic-bezier(.6,0,.2,1) .15s forwards}' +
+      '#ft-splash circle{opacity:0;animation:ftsp-dot .25s ease 1s forwards}' +
+      '@keyframes ftsp-dr{to{stroke-dashoffset:0}}@keyframes ftsp-dot{to{opacity:1}}@keyframes ftsp-out{to{opacity:0;visibility:hidden}}';
+    var el = document.createElement('div'); el.id = 'ft-splash'; el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = '<svg viewBox="0 0 210 80"><text x="105" y="42" text-anchor="middle" font-family="Nunito,Segoe UI,sans-serif" font-weight="900" font-size="36" letter-spacing="-.5" fill="#fff">FinTrack</text>' +
+      '<path d="M30 66 C72 66 100 65 132 60 S176 54 190 48" stroke="#fff" stroke-width="4.5" stroke-linecap="round" fill="none"/><circle cx="190" cy="48" r="4" fill="#fff"/></svg>';
+    (document.head || document.documentElement).appendChild(st); document.documentElement.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); if (st.parentNode) st.parentNode.removeChild(st); }, 1900);
+  } catch (e) {}
+};
+if (!/jsdom/i.test(navigator.userAgent || '')) {
+  FT.showSplash();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', function () { try { navigator.serviceWorker.register('sw.js'); } catch (e) {} });
+}
+
 })(window, document);
