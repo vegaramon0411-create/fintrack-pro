@@ -431,7 +431,7 @@ function render() {
     '</div>' +
 
     '<div class="ft-section">' +
-      (autoChequeCardHTML(es) || startCardHTML(es)) +
+      priorityCardHTML(es) +
       '<div class="ft-tabs">' +
         '<button class="ft-tab ' + (TAB === 'resumen' ? 'on' : '') + '" onclick="setTab(\'resumen\')">' + (es ? 'Resumen' : 'Summary') + '</button>' +
         '<button class="ft-tab ' + (TAB === 'metodo' ? 'on' : '') + '" onclick="setTab(\'metodo\')">' + (es ? 'Método' : 'Method') + ' ' + (u.method || '50/30/20') + '</button>' +
@@ -470,9 +470,7 @@ function render() {
       '<button type="button" class="tap" onclick="FT.go(\'midinero.html\')" style="margin-top:9px;width:100%;display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:10px;border:1.5px solid var(--hair);background:#fff;color:var(--text2);font-family:var(--ui-font);font-weight:800;font-size:12px;cursor:pointer"><span>🏦 ' + (es ? 'Mi dinero' : 'My money') + '</span><span>' + FT.money(myPersonalAccts, { cents: true }) + ' ›</span></button>' +
     '</div>' +
 
-    stuckDebtsCardHTML(es) +
-    pendingApprovalsCardHTML(es) +
-    recurCardHTML(es);
+    '';
 
   requestAnimationFrame(function () {
     var f = document.getElementById('dFill'); if (f) f.style.width = budSpentPct + '%';
@@ -485,7 +483,7 @@ function render() {
   if (shell) {
     shell.setTitle(['Personal', FT.lang === 'es' ? 'Hogar' : 'Household', FT.lang === 'es' ? 'Patrimonio' : 'Net worth'][HERO_VIEW]);
     shell.setMonth(monthLabel());
-    shell.setBellDot(FT.getNotifications().length > 0);
+    shell.setBellDot(FT.notifBadge().total > 0);
   }
 }
 
@@ -520,10 +518,15 @@ function mrow(label, key, spent, limit, pct, color) {
 // solo si hay al menos uno esperando) es el "revisar rápido" que pidió,
 // con Aceptar/Saltar sin salir del dashboard. El bell del shell (arriba)
 // también los lista vía FT.getNotifications(), como notificación.
+/* Bloque 3 (dic-2026): en el Inicio hay UNA sola tarjeta de prioridad, la mas urgente: pagos atorados > pagos por aprobar >
+   primer cheque automatico > "Empieza aqui". Todo lo demas vive en la campana (agrupado) y en Mi dinero. */
+function priorityCardHTML(es) {
+  return stuckDebtsCardHTML(es) || pendingApprovalsCardHTML(es) || autoChequeCardHTML(es) || startCardHTML(es) || '';
+}
 function pendingApprovalsCardHTML(es) {
   var items; try { items = FT.pendingDebtApprovals(); } catch (e) { items = []; }
   if (!items.length) return '';
-  return '<div class="ft-card" style="border:1.5px solid #BFD7FF;background:#F0F6FF">' +
+  return '<div class="ft-card" style="border-top:3px solid #3B6FD4;box-shadow:0 14px 30px -14px rgba(20,20,30,.24),inset 0 1px 0 #fff">' +
     '<div class="ft-section-head" style="margin:0 0 4px"><h3>🔔 ' + (es ? 'Pagos pendientes de tu aprobación' : 'Payments awaiting your approval') + '</h3></div>' +
     items.map(function (p) {
       return '<div class="ft-mv" style="align-items:center">' +
@@ -550,7 +553,7 @@ function pendingApprovalsCardHTML(es) {
 function stuckDebtsCardHTML(es) {
   var items; try { items = FT.stuckFundedRecurringDebts(); } catch (e) { items = []; }
   if (!items.length) return '';
-  return '<div class="ft-card" style="border:1.5px solid #F5C2C2;background:#FDF2F2">' +
+  return '<div class="ft-card" style="border-top:3px solid #D64545;box-shadow:0 14px 30px -14px rgba(20,20,30,.24),inset 0 1px 0 #fff">' +
     '<div class="ft-section-head" style="margin:0 0 4px"><h3>⚠️ ' + (es ? 'Pagos atorados por falta de fondos' : 'Payments stuck for lack of funds') + '</h3></div>' +
     items.map(function (s) {
       return '<div class="ft-mv" style="align-items:center">' +

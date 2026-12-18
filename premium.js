@@ -4663,7 +4663,7 @@ FT.getNotifications = function () {
       // directo a ESTA deuda con el modal de pago ya abierto, en vez de
       // dejarte en la lista general a buscarla.
       out.push({ icon: '💳', tone: 'red', url: 'deudas.html', debtId: d.id, debtOpenMode: 'abonar',
-        text: (es ? d.name + ' vence ' + (diff <= 0 ? 'hoy' : 'en ' + diff + ' día' + (diff > 1 ? 's' : '')) : d.name + ' due ' + (diff <= 0 ? 'today' : 'in ' + diff + ' day' + (diff > 1 ? 's' : ''))) + ' · ' + FT.money(d.payment) });
+        text: (es ? _escH(d.name) + ' vence ' + (diff <= 0 ? 'hoy' : 'en ' + diff + ' día' + (diff > 1 ? 's' : '')) : _escH(d.name) + ' due ' + (diff <= 0 ? 'today' : 'in ' + diff + ' day' + (diff > 1 ? 's' : ''))) + ' · ' + FT.money(d.payment) });
     }
   });
 
@@ -4706,7 +4706,7 @@ FT.getNotifications = function () {
   var moved = FT.txs().filter(function (t) { return t.date === FT.todayISO() && t.type === 'ahorro' && t.auto; });
   moved.forEach(function (t) {
     var toEmerg = t.cat === '🛡️ Emergencia' || t.dest === 'emergencia';
-    out.push({ icon: toEmerg ? '🛡️' : '🏦', tone: 'blue', url: toEmerg ? 'emergencia.html' : 'ahorro.html',
+    out.push({ info: true, daily: true, icon: toEmerg ? '🛡️' : '🏦', tone: 'blue', url: toEmerg ? 'emergencia.html' : 'ahorro.html',
       text: FT.money(t.amount) + (es ? ' movido a ' : ' moved to ') + (toEmerg ? (es ? 'Emergencia' : 'Emergency') : (es ? 'Ahorro libre' : 'Free savings')) });
   });
 
@@ -4726,11 +4726,28 @@ FT.getNotifications = function () {
     (function () { var jp = FT.jointPending(); if (jp.length) out.push({ icon: '👥', tone: 'amber', url: 'hogar.html?conj=1', text: (es ? jp.length + (jp.length === 1 ? ' cuenta conjunta por ubicar en tu hogar' : ' cuentas conjuntas por ubicar en tu hogar') : jp.length + (jp.length === 1 ? ' joint account to place in your household' : ' joint accounts to place in your household')) }); })();
     FT.hogarUnassigned().forEach(function (u) { out.push({ icon: '💵', tone: 'amber', url: 'hogar.html', text: FT.money(u.monto, { cents: true }) + (es ? ' del hogar sin asignar a ninguna cuenta' : ' of household money not assigned to any account') }); });
     FT.partnerUnassigned().forEach(function (u) { out.push({ icon: '💵', tone: 'amber', url: 'hogar.html', text: FT.money(u.monto, { cents: true }) + (es ? ' de tu pareja sin asignar a ninguna cuenta' : ' of your partner\'s money not assigned to any account') }); });
-    FT.partnerNewJointAccounts().forEach(function (a) { out.push({ icon: '🏦', tone: 'blue', url: 'hogar.html', text: _escH(a.jointBy || (es ? 'Tu pareja' : 'Your partner')) + (es ? ' agregó la cuenta conjunta «' : ' added the joint account "') + _escH(a.name || '') + (es ? '»' : '"') }); });
-    FT.hogarNotices().forEach(function (nt) { out.push({ icon: '🏠', tone: 'blue', url: 'hogar.html', text: _escH(nt.by || (es ? 'Tu pareja' : 'Your partner')) + (nt.kind === 'acctfix' ? (es ? ' corrigió «' + _escH(nt.acctName || '') + '»' : ' corrected "' + _escH(nt.acctName || '') + '"') : nt.kind === 'assign' ? (es ? ' asignó un cheque del hogar' : ' assigned a household paycheck') : nt.kind === 'undo' ? (es ? ' deshizo un reparto del hogar' : ' undid a household split') : (es ? ' cambió una regla de reparto' : ' changed a split rule')) }); });
+    FT.partnerNewJointAccounts().forEach(function (a) { out.push({ info: true, icon: '🏦', tone: 'blue', url: 'hogar.html', text: _escH(a.jointBy || (es ? 'Tu pareja' : 'Your partner')) + (es ? ' agregó la cuenta conjunta «' : ' added the joint account "') + _escH(a.name || '') + (es ? '»' : '"') }); });
+    FT.hogarNotices().forEach(function (nt) { out.push({ info: true, icon: '🏠', tone: 'blue', url: 'hogar.html', text: _escH(nt.by || (es ? 'Tu pareja' : 'Your partner')) + (nt.kind === 'acctfix' ? (es ? ' corrigió «' + _escH(nt.acctName || '') + '»' : ' corrected "' + _escH(nt.acctName || '') + '"') : nt.kind === 'assign' ? (es ? ' asignó un cheque del hogar' : ' assigned a household paycheck') : nt.kind === 'undo' ? (es ? ' deshizo un reparto del hogar' : ' undid a household split') : (es ? ' cambió una regla de reparto' : ' changed a split rule')) }); });
   } catch (e) {}
 
+  // Bloque 3: cada aviso es de "accion" (algo por resolver) o "para que sepas" (info); y trae una clave estable para marcarlo leido.
+  out.forEach(function (n) { if (n.tone === 'green') { n.info = true; n.daily = true; } n.key = (n.daily ? FT.todayISO() + '|' : '') + String(n.icon || '') + '|' + String(n.text || ''); });
   return out;
+};
+
+/** Avisos de "para que sepas" ya vistos (solo las claves, maximo 300). */
+FT.notifRead = function () { var r = FT.get('ft_notif_read', []); return Array.isArray(r) ? r : []; };
+FT.markNotifsRead = function (keys) {
+  var r = FT.notifRead(), set = {}; r.forEach(function (k) { set[k] = 1; });
+  (keys || []).forEach(function (k) { if (!set[k]) { r.push(k); set[k] = 1; } });
+  FT.set('ft_notif_read', r.slice(-300));
+};
+/** Lo que cuenta para el punto rojo de la campana: avisos de accion + avisos de info aun sin leer. */
+FT.notifBadge = function (items) {
+  items = items || FT.getNotifications();
+  var seen = {}; FT.notifRead().forEach(function (k) { seen[k] = 1; });
+  var act = items.filter(function (n) { return !n.info; }).length, unread = items.filter(function (n) { return n.info && !seen[n.key]; }).length;
+  return { action: act, unread: unread, total: act + unread };
 };
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -5963,18 +5980,28 @@ FT.openMore = function () {
 
 FT.openNotifications = function () {
   var items = (FT._notifProvider ? FT._notifProvider() : FT.getNotifications()) || [];
+  var L = FT.lang === 'es';
+  items.forEach(function (n) { if (n.key == null) n.key = String(n.icon || '') + '|' + String(n.text || ''); });
   // data-go-idx (no data-go con la url) -- 15-oct-2026, a petición de
   // Ramón: antes tocar cualquier aviso de deuda siempre caía en la lista
   // general de deudas.html, obligando a buscar cuál era. Indexar contra el
   // array original (en vez de leer solo la url del atributo) permite
   // llevar también el debtId/modo al deep-link antes de navegar.
+  var seen = {}; FT.notifRead().forEach(function (k) { seen[k] = 1; });
+  var row = function (n) {
+    var i = items.indexOf(n), fresh = n.info && !seen[n.key];
+    return '<button class="ft-row tap" style="width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--hair)" data-go-idx="' + i + '">' +
+      '<span class="k">' + (fresh ? '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-right:6px;vertical-align:middle"></span>' : '') + (n.icon || '🔔') + ' ' + n.text + '</span>' + (n.amount != null ? '<span class="v">' + FT.money(n.amount) + '</span>' : '') + '</button>';
+  };
+  var head = function (txt, count) { return '<div style="font-size:11px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin:12px 0 2px">' + txt + (count ? ' · ' + count : '') + '</div>'; };
+  var act = items.filter(function (n) { return !n.info; }), info = items.filter(function (n) { return n.info; });
   var html = items.length
-    ? items.map(function (n, i) {
-        return '<button class="ft-row tap" style="width:100%;text-align:left;background:none;border:none;border-bottom:1px solid var(--hair)" data-go-idx="' + i + '">' +
-          '<span class="k">' + (n.icon || '🔔') + ' ' + n.text + '</span>' + (n.amount != null ? '<span class="v">' + FT.money(n.amount) + '</span>' : '') + '</button>';
-      }).join('')
+    ? (act.length ? head(L ? 'Necesitan tu acción' : 'Need your action', act.length) + act.map(row).join('') : '') +
+      (info.length ? head(L ? 'Para que sepas' : 'For your information', info.filter(function (n) { return !seen[n.key]; }).length || '') + info.map(row).join('') : '')
     : '<p style="font-size:13px;color:var(--text3);text-align:center;padding:20px 0">' + FT.t('notif_empty') + '</p>';
   var ov = FT.sheet({ title: FT.t('notif_title'), html: html });
+  // Los de "para que sepas" se marcan leidos al abrir la campana; los de accion siguen hasta que se resuelven.
+  if (info.length) { FT.markNotifsRead(info.map(function (n) { return n.key; })); var d = document.getElementById('ft-bell-dot'); if (d) d.hidden = !act.length; }
   ov.querySelectorAll('[data-go-idx]').forEach(function (b) {
     b.addEventListener('click', function () {
       var n = items[parseInt(b.getAttribute('data-go-idx'), 10)];
