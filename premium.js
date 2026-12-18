@@ -4663,7 +4663,7 @@ FT.getNotifications = function () {
       // directo a ESTA deuda con el modal de pago ya abierto, en vez de
       // dejarte en la lista general a buscarla.
       out.push({ icon: '💳', tone: 'red', url: 'deudas.html', debtId: d.id, debtOpenMode: 'abonar',
-        text: (es ? d.name + ' vence ' + (diff <= 0 ? 'hoy' : 'en ' + diff + ' día' + (diff > 1 ? 's' : '')) : d.name + ' due ' + (diff <= 0 ? 'today' : 'in ' + diff + ' day' + (diff > 1 ? 's' : ''))) + ' · ' + FT.money(d.payment) });
+        text: (es ? _escH(d.name) + ' vence ' + (diff <= 0 ? 'hoy' : 'en ' + diff + ' día' + (diff > 1 ? 's' : '')) : _escH(d.name) + ' due ' + (diff <= 0 ? 'today' : 'in ' + diff + ' day' + (diff > 1 ? 's' : ''))) + ' · ' + FT.money(d.payment) });
     }
   });
 
@@ -4706,7 +4706,7 @@ FT.getNotifications = function () {
   var moved = FT.txs().filter(function (t) { return t.date === FT.todayISO() && t.type === 'ahorro' && t.auto; });
   moved.forEach(function (t) {
     var toEmerg = t.cat === '🛡️ Emergencia' || t.dest === 'emergencia';
-    out.push({ info: true, icon: toEmerg ? '🛡️' : '🏦', tone: 'blue', url: toEmerg ? 'emergencia.html' : 'ahorro.html',
+    out.push({ info: true, daily: true, icon: toEmerg ? '🛡️' : '🏦', tone: 'blue', url: toEmerg ? 'emergencia.html' : 'ahorro.html',
       text: FT.money(t.amount) + (es ? ' movido a ' : ' moved to ') + (toEmerg ? (es ? 'Emergencia' : 'Emergency') : (es ? 'Ahorro libre' : 'Free savings')) });
   });
 
@@ -4731,7 +4731,7 @@ FT.getNotifications = function () {
   } catch (e) {}
 
   // Bloque 3: cada aviso es de "accion" (algo por resolver) o "para que sepas" (info); y trae una clave estable para marcarlo leido.
-  out.forEach(function (n) { if (n.tone === 'green') n.info = true; n.key = String(n.icon || '') + '|' + String(n.text || ''); });
+  out.forEach(function (n) { if (n.tone === 'green') { n.info = true; n.daily = true; } n.key = (n.daily ? FT.todayISO() + '|' : '') + String(n.icon || '') + '|' + String(n.text || ''); });
   return out;
 };
 
