@@ -485,7 +485,7 @@ function render() {
   if (shell) {
     shell.setTitle(['Personal', FT.lang === 'es' ? 'Hogar' : 'Household', FT.lang === 'es' ? 'Patrimonio' : 'Net worth'][HERO_VIEW]);
     shell.setMonth(monthLabel());
-    shell.setBellDot(FT.getNotifications().length > 0);
+    shell.setBellDot(FT.notifBadge().total > 0);
   }
 }
 
