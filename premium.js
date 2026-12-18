@@ -53,7 +53,8 @@ var K = {
   shortcuts:'ft_shortcuts', googleUser:'ft_google_user',
   investSuggest:'ft_invest_suggest', importAnswers:'ft_import_answers',
   navStack:'ft_nav_stack', profileB:'ft_profile_B', chatHist:'ft_chat_hist',
-  emergAccountId:'ft_emerg_account_id'
+  emergAccountId:'ft_emerg_account_id',
+  catsCustom:'ft_cats_custom', catsGroup:'ft_cats_group'
 };
 FT.K = K;
 
@@ -1512,7 +1513,7 @@ FT._changed = function () { try { document.dispatchEvent(new CustomEvent('ft:dat
    toda la app — historial.html y config.html comparten este, para no tener dos
    formatos de respaldo incompatibles entre sí (el viejo de config.html le
    faltaba la mitad de las claves y no validaba nada antes de sobreescribir). */
-var RESPALDO_KEYS = [K.data, K.debts, K.hogarFondos, K.investments, K.hogarInv, K.subs, K.servicios, K.recurring, K.savings, K.savingsHist, K.savingsFunds, K.checking, K.goals, K.cheques, K.emergHist, K.emergHistLegacy, K.emergAccountId];
+var RESPALDO_KEYS = [K.data, K.debts, K.hogarFondos, K.investments, K.hogarInv, K.subs, K.servicios, K.recurring, K.savings, K.savingsHist, K.savingsFunds, K.checking, K.goals, K.cheques, K.emergHist, K.emergHistLegacy, K.emergAccountId, K.catsCustom, K.catsGroup];
 FT.exportBackup = function () {
   var backup = { _meta: { app: 'FinTrack Pro', version: 1, exportedAt: new Date().toISOString(), user: FT.userName() || '' }, data: {} };
   RESPALDO_KEYS.forEach(function (k) { var v = FT.getRaw(k, null); if (v != null && v !== '') backup.data[k] = v; });
@@ -3748,16 +3749,22 @@ FT.CATS = [
   { es: '📦 Otros', en: '📦 Other', g: 'wants', alias: ['other', 'others'] }
 ];
 // otros nombres que la app ya guardaba (servicios, deudas, hogar) y siempre fueron Necesidad
-var _CAT_NEEDS_EXTRA = ['luz', 'agua', 'gas natural', 'servicio', 'servicios', 'deudas', 'hogar', 'electricity', 'water', 'utilities', 'utility', 'debts', 'household'];
+var _CAT_NEEDS_EXTRA = ['services', 'luz', 'agua', 'gas natural', 'servicio', 'servicios', 'deudas', 'hogar', 'electricity', 'water', 'utilities', 'utility', 'debts', 'household'];
 function _catNorm(c) { return String(c == null ? '' : c).replace(/^[^\p{L}\p{N}]+/u, '').replace(/\s+/g, ' ').trim().toLowerCase(); }
-FT.catCustom = function () { var l = FT.get('ft_cats_custom', []); return Array.isArray(l) ? l.filter(function (x) { return x && x.name; }) : []; };
-FT.catOverrides = function () { var o = FT.get('ft_cats_group', {}); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; };
+/** Nombre normalizado de la entrada de FT.CATS a la que pertenece (por nombre en espanol, ingles o alias), o el mismo nombre si es otro. */
+function _catCanon(k) {
+  for (var i = 0; i < FT.CATS.length; i++) { var c = FT.CATS[i]; if (_catNorm(c.es) === k || _catNorm(c.en) === k || c.alias.indexOf(k) > -1) return _catNorm(c.es); }
+  return k;
+}
+FT.catCustom = function () { var l = FT.get(K.catsCustom, []); return Array.isArray(l) ? l.filter(function (x) { return x && x.name; }) : []; };
+FT.catOverrides = function () { var o = FT.get(K.catsGroup, {}); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; };
 /** 'needs' o 'wants' para una categoria guardada (en espanol o ingles, con o sin emoji). */
 FT.catGroup = function (cat) {
   var k = _catNorm(cat); if (!k) return 'wants';
-  var ov = FT.catOverrides(); if (ov[k] === 'needs' || ov[k] === 'wants') return ov[k];
-  for (var i = 0; i < FT.CATS.length; i++) { var c = FT.CATS[i]; if (_catNorm(c.es) === k || _catNorm(c.en) === k || c.alias.indexOf(k) > -1) return c.g; }
+  var ov = FT.catOverrides(), ck = _catCanon(k); if (ov[ck] === 'needs' || ov[ck] === 'wants') return ov[ck];
+  for (var i = 0; i < FT.CATS.length; i++) { var c = FT.CATS[i]; if (_catNorm(c.es) === k || _catNorm(c.en) === k) return c.g; }
   var cu = FT.catCustom().find(function (x) { return _catNorm(x.name) === k; }); if (cu) return cu.group === 'needs' ? 'needs' : 'wants';
+  for (var j = 0; j < FT.CATS.length; j++) if (FT.CATS[j].alias.indexOf(k) > -1) return FT.CATS[j].g;
   if (_CAT_NEEDS_EXTRA.indexOf(k) > -1) return 'needs';
   return 'wants';
 };
@@ -3771,8 +3778,8 @@ FT.catSelectHTML = function (selected) {
   return FT.catOptions().map(function (o) { return '<option value="' + _escH(o.value) + '"' + (o.value === selected ? ' selected' : '') + '>' + _escH(o.text) + '</option>'; }).join('');
 };
 FT.setCatGroup = function (cat, group) {
-  var ov = FT.catOverrides(); ov[_catNorm(cat)] = group === 'needs' ? 'needs' : 'wants'; FT.set('ft_cats_group', ov);
-  var cu = FT.catCustom(); cu.forEach(function (x) { if (_catNorm(x.name) === _catNorm(cat)) x.group = ov[_catNorm(cat)]; }); FT.set('ft_cats_custom', cu);
+  var ov = FT.catOverrides(); ov[_catCanon(_catNorm(cat))] = group === 'needs' ? 'needs' : 'wants'; FT.set(K.catsGroup, ov);
+  var cu = FT.catCustom(); cu.forEach(function (x) { if (_catNorm(x.name) === _catNorm(cat)) x.group = ov[_catNorm(cat)]; }); FT.set(K.catsCustom, cu);
   FT._changed();
 };
 /** Agrega una categoria propia. Devuelve false si el nombre esta vacio o ya existe. */
@@ -3780,9 +3787,9 @@ FT.addCustomCat = function (name, group) {
   name = String(name || '').trim().slice(0, 30); if (!_catNorm(name)) return false;
   var k = _catNorm(name);
   if (FT.CATS.some(function (c) { return _catNorm(c.es) === k || _catNorm(c.en) === k; }) || FT.catCustom().some(function (x) { return _catNorm(x.name) === k; })) return false;
-  var cu = FT.catCustom(); cu.push({ name: (/^[^\p{L}\p{N}]/u.test(name) ? '' : '🏷️ ') + name, group: group === 'needs' ? 'needs' : 'wants' }); FT.set('ft_cats_custom', cu); FT._changed(); return true;
+  var cu = FT.catCustom(); cu.push({ name: (/^[^\p{L}\p{N}]/u.test(name) ? '' : '🏷️ ') + name, group: group === 'needs' ? 'needs' : 'wants' }); FT.set(K.catsCustom, cu); FT._changed(); return true;
 };
-FT.removeCustomCat = function (name) { FT.set('ft_cats_custom', FT.catCustom().filter(function (x) { return x.name !== name; })); FT._changed(); };
+FT.removeCustomCat = function (name) { FT.set(K.catsCustom, FT.catCustom().filter(function (x) { return x.name !== name; })); FT._changed(); };
 /** Hoja "Mis categorias": Necesidades y Gustos; tocar una la pasa de grupo; crear la tuya. */
 FT.openCategories = function (o) {
   o = o || {}; var L = FT.lang === 'es';
@@ -3795,6 +3802,7 @@ FT.openCategories = function (o) {
     };
     return '<div style="font-size:12.5px;color:var(--text2)">' + (L ? 'Toca una categoría para pasarla de grupo. Así se cuentan tus gastos en el presupuesto.' : 'Tap a category to move it between groups. This is how your spending is counted in the budget.') + '</div>' +
       sec('needs', L ? 'Necesidades' : 'Needs', L ? 'Lo que no puedes dejar de pagar' : "What you can't skip") + sec('wants', L ? 'Gustos' : 'Wants', L ? 'Lo que eliges' : 'What you choose') +
+      (FT.catCustom().length ? '<div style="margin-top:10px;font-size:11.5px;color:var(--text3)">' + (L ? 'Quitar una propia: ' : 'Remove one of yours: ') + FT.catCustom().map(function (c) { return '<button type="button" class="tap" data-rm="' + _escH(c.name) + '" style="border:1px solid var(--hair);background:var(--sunk);border-radius:99px;padding:3px 9px;margin:2px 4px 2px 0;font-family:inherit;font-size:11.5px;font-weight:700;color:var(--text2)">' + _escH(c.name) + ' ✕</button>'; }).join('') + '</div>' : '') +
       '<div class="ft-card" style="margin-top:12px"><div style="font-weight:900;font-size:14px;margin-bottom:8px">＋ ' + (L ? 'Nueva categoría' : 'New category') + '</div>' +
       '<input id="ctNew" class="ft-input" maxlength="30" placeholder="' + (L ? 'Nombre, por ejemplo Mascotas' : 'Name, for example Pets') + '" style="width:100%;margin-bottom:8px">' +
       '<div style="display:flex;gap:6px;margin-bottom:8px"><button type="button" class="ft-btn ft-btn-ghost tap" data-ng="needs" style="flex:1">' + (L ? 'Necesidad' : 'Need') + '</button><button type="button" class="ft-btn ft-btn-ghost tap on" data-ng="wants" style="flex:1;border-color:var(--g-main)">' + (L ? 'Gusto' : 'Want') + '</button></div>' +
@@ -3806,6 +3814,7 @@ FT.openCategories = function (o) {
   var wire = function () {
     var b = body();
     b.querySelectorAll('[data-cat]').forEach(function (x) { x.onclick = function () { var c = x.getAttribute('data-cat'); FT.setCatGroup(c, FT.catGroup(c) === 'needs' ? 'wants' : 'needs'); redraw(); o.onDone && o.onDone(); }; });
+    b.querySelectorAll('[data-rm]').forEach(function (x) { x.onclick = function () { FT.removeCustomCat(x.getAttribute('data-rm')); redraw(); o.onDone && o.onDone(); }; });
     b.querySelectorAll('[data-ng]').forEach(function (x) { x.onclick = function () { ng = x.getAttribute('data-ng'); b.querySelectorAll('[data-ng]').forEach(function (y) { y.style.borderColor = y === x ? 'var(--g-main)' : ''; }); }; });
     var add = b.querySelector('#ctAdd'); if (add) add.onclick = function () {
       var inp = b.querySelector('#ctNew');

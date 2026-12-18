@@ -29,6 +29,15 @@ module.exports = async function (t, lib) {
   lib.click(r.w, sh2.querySelector('#ctAdd')); await lib.sleep(100);
   t.check('crear desde la hoja la agrega', FT.catCustom().some(function (c) { return /Regalos/.test(c.name); }));
   t.check('el boton existe en Perfil', /Mis categor/.test(d.querySelector('.ft-page').textContent));
+  FT.setCatGroup('🛒 Supermercado', 'wants');
+  t.check('el cambio de grupo cubre tambien el ingles y los alias', FT.catGroup('🛒 Grocery') === 'wants' && FT.catGroup('Grocery') === 'wants');
+  t.check('"Services" en ingles es Necesidad como "Servicios"', FT.catGroup('🧾 Services') === 'needs');
+  FT.addCustomCat('Luz', 'wants');
+  t.check('una propia llamada como un alias respeta el grupo elegido', FT.catGroup('🏷️ Luz') === 'wants');
+  FT.removeCustomCat('🏷️ Luz');
+  t.check('se puede quitar una propia', !FT.catCustom().some(function (c) { return /Luz/.test(c.name); }));
+  FT.clearAllData && FT.clearAllData();
+  t.check('Borrar todo tambien borra las categorias propias y los cambios', FT.catCustom().length === 0 && Object.keys(FT.catOverrides()).length === 0);
   r.close && r.close();
   // el formulario de nuevo gasto usa la lista central
   var r2 = await lib.load('/dashboard.html', { ls: { ft_user: user, ft_cats_custom: [{ name: '🏷️ Mascotas', group: 'needs' }] } });
