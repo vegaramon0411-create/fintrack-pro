@@ -1728,7 +1728,7 @@ FT.applyBackup = function (backup) {
  *  Único sobreviviente a propósito: K.lang (preferencia de idioma del
  *  dispositivo, no un dato financiero). K.hogar se trata aparte abajo. */
 FT.clearAllData = function () {
-  try { localStorage.removeItem('ft_autochq_first'); localStorage.removeItem('ft_autochq_notice'); } catch (e) {}
+  try { ['ft_autochq_first', 'ft_autochq_notice', 'ft_hogar_pct_out', 'ft_hogar_pct_in', 'ft_hogar_pct_prev', 'ft_hogar_edits_out', 'ft_hogar_ack_out'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
   // CAUSA RAÍZ #6, la más profunda de todas: hasta ahora "Borrar todo" solo
   // limpiaba ESTE dispositivo -- pero FT.pushProfileToGAS() (que corre solo
   // en cada cambio) ya había subido deudas/metas/fondos a Sheets, keyed por
@@ -2308,6 +2308,88 @@ FT.queueHogarEdit = function (edit) {
   FT._changed();
   try { FT.pushProfileToGAS(); } catch (e) {}
 };
+/* ── El % del hogar lo aceptan los dos ──
+   Con hogar conectado nadie cambia el % solo: se manda como propuesta (op 'pct') y se aplica en los dos
+   telefonos cuando la pareja acepta. Mientras tanto sigue el anterior. Solo viajan porcentajes. */
+var K_PCT_OUT = 'ft_hogar_pct_out', K_PCT_IN = 'ft_hogar_pct_in';
+FT.hogarPctOut = function () { return FT.hogarConnected() ? FT.get(K_PCT_OUT, null) : null; };
+FT.hogarPctIn = function () { return FT.hogarConnected() ? FT.get(K_PCT_IN, null) : null; };
+FT._applyHogarPct = function (pay, save) {
+  var h = FT.hogar(); h.payPctHogar = pay; h.saveHogarPct = save; FT.saveHogar(h);
+  var u = FT.user(), base = (parseFloat(u.income) || 0) * (100 - pay - save) / 100;
+  if (u.needsPct != null) u.needs = Math.round(base * u.needsPct / 100);
+  if (u.wantsPct != null) u.wants = Math.round(base * u.wantsPct / 100);
+  if (u.savingsPct != null) u.savings = Math.round(base * u.savingsPct / 100);
+  FT.saveUser(u);
+};
+function _pctId(p) { return p + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5); }
+/** Cambiar el % del hogar. Devuelve 'same' | 'applied' (sin hogar conectado) | 'sent' | 'invalid'. */
+FT.requestHogarPct = function (pay, save, force) {
+  pay = parseFloat(pay); save = parseFloat(save);
+  if (!isFinite(pay) || !isFinite(save) || pay < 0 || save < 0 || pay + save >= 100) return 'invalid';
+  var h = FT.hogar(), prev = FT.get(K_PCT_OUT, null);
+  var same = Math.abs(pay - FT.hogarPayPct(h)) < 0.06 && Math.abs(save - FT.hogarSavePct(h)) < 0.06;
+  if (!FT.hogarConnected()) { if (same) return 'same'; FT._applyHogarPct(pay, save); return 'applied'; }
+  // Guardar otra cosa (ahorro, frecuencia...) trae el % vigente: eso NO cancela lo que ya propuse.
+  if (same && !force) return 'same';
+  if (prev && prev.pay === pay && prev.save === save) return 'sent';
+  if (prev) FT.cancelHogarPct();
+  var e = { id: _pctId('pc'), op: 'pct', pay: pay, save: save, by: FT.userName(), at: new Date().toISOString() };
+  FT.set(K_PCT_OUT, { id: e.id, pay: pay, save: save, at: e.at });
+  FT.queueHogarEdit(e);
+  return 'sent';
+};
+FT.cancelHogarPct = function () {
+  var out = FT.get(K_PCT_OUT, null); if (!out) return;
+  FT.set(K_PCT_OUT, null);
+  FT.queueHogarEdit({ id: _pctId('px'), op: 'pctcancel', cancels: out.id, by: FT.userName(), at: new Date().toISOString() });
+};
+/** % que tiene el telefono de mi pareja, si difiere del mio (null = iguales o aun no se sabe). */
+FT.hogarPctMismatch = function () {
+  if (!FT.hogarConnected() || FT.hogarPctIn() || FT.hogarPctOut()) return null;
+  var pp = FT.partnerProfile(), p = pp && pp.data && pp.data.hogarPct; if (!p) return null;
+  var pay = parseFloat(p.pay), save = parseFloat(p.save); if (!isFinite(pay) || !isFinite(save)) return null;
+  return Math.abs(pay + save - FT.hogarPayPct() - FT.hogarSavePct()) < 0.06 ? null : { pay: pay, save: save };
+};
+/** Aceptar o rechazar la propuesta que me llego. */
+FT.answerHogarPct = function (id, accept) {
+  var p = FT.get(K_PCT_IN, null); if (!p || p.id !== id) return false;
+  FT.set(K_PCT_IN, null);
+  if (accept) {
+    FT._applyHogarPct(p.pay, p.save); FT.set('ft_hogar_pct_prev', { id: p.id, pay: p.prevPay, save: p.prevSave });
+    // lo que tengo guardado de mi pareja es de antes de mi respuesta: ya va con el nuevo
+    var key = 'profile_' + String(FT.hogar().partnerEmail || '').replace(/[^a-z0-9]/gi, '_'), cache = FT.get(key, null);
+    if (cache && cache.data) { cache.data.hogarPct = { pay: p.pay, save: p.save }; FT.set(key, cache); FT.set(K.profileB, cache); }
+  }
+  var ack = FT.hogarAckOut(); ack.push({ id: id, status: accept ? 'ok' : 'rejected', reason: '', at: new Date().toISOString() });
+  FT.set('ft_hogar_ack_out', ack.slice(-80));
+  FT._changed();
+  try { FT.pushProfileToGAS(); } catch (e) {}
+  return true;
+};
+/** Del lado de quien propuso: mira la respuesta de la pareja y aplica o avisa. */
+FT.settleHogarPct = function () {
+  var out = FT.get(K_PCT_OUT, null); if (!out) return '';
+  var pp = FT.partnerProfile(), ack = (pp && pp.data && pp.data.hogarAck) || [];
+  var a = ack.filter(function (x) { return x && x.id === out.id; }).pop();
+  if (!a || a.status === 'pending') return '';
+  FT.set(K_PCT_OUT, null);
+  if (a.status === 'ok') FT._applyHogarPct(out.pay, out.save);
+  var notices = FT.get('ft_hogar_notices', []) || [];
+  notices.push({ id: 'n_' + out.id, at: new Date().toISOString(), seen: false, kind: a.status === 'ok' ? 'pctok' : a.status === 'rejected' ? 'pctno' : 'pctfail', by: FT.hogar().partnerName || '', total: out.pay + out.save });
+  FT.set('ft_hogar_notices', notices.slice(-30));
+  FT._changed();
+  return a.status;
+};
+/** Texto del aviso de respuesta (sin escapar). */
+FT.pctNoticeText = function (nt, by) {
+  var L = FT.lang === 'es', t = (parseFloat(nt.total) || 0) + '%';
+  return nt.kind === 'pctok' ? by + (L ? ' aceptó: ahora va ' + t + ' de cada cheque al hogar' : ' accepted: ' + t + ' of each paycheck now goes to the household')
+    : nt.kind === 'pctno' ? by + (L ? ' no aceptó el ' + t + '. Sigue el % de antes' : ' declined ' + t + '. The previous % stays')
+    : nt.kind === 'pctundo' ? by + (L ? ' canceló su cambio: vuelve a ' + t : ' cancelled the change: back to ' + t)
+    : (L ? 'No se pudo enviar el cambio de %. Pide a tu pareja que abra y actualice la app.' : 'The % change could not be delivered. Ask your partner to open and update the app.');
+};
+
 /** Aplica UNA edición que mi pareja mandó sobre mis cuentas/cheques. Devuelve {status, reason, notice}. */
 FT._applyIncomingEdit = function (e) {
   try {
@@ -2316,6 +2398,28 @@ FT._applyIncomingEdit = function (e) {
       if (typeof e.undoes !== 'string' || !e.undoes) return { status: 'failed', reason: 'op' };
       var r0 = FT.unassignByEdit(e.undoes);
       return { status: r0.ok ? 'ok' : 'failed', reason: r0.ok ? '' : 'none', notice: r0.ok ? { kind: 'undo', by: e.by, editId: e.undoes } : null };
+    }
+    if (e.op === 'pct') {
+      var pPay = parseFloat(e.pay), pSave = parseFloat(e.save);
+      if (!isFinite(pPay) || !isFinite(pSave) || pPay < 0 || pSave < 0 || pPay + pSave >= 100) return { status: 'failed', reason: 'op' };
+      // Una propuesta de ANTES de que se formara este hogar no vale.
+      var since = Date.parse(FT.hogar().connectedAt || '');
+      if (since && Date.parse(e.at) < since - 600000) return { status: 'failed', reason: 'old' };
+      var mine = FT.get('ft_hogar_pct_out', null);
+      // Si los dos proponen a la vez gana la mas nueva (la misma regla en los dos telefonos).
+      if (mine) { if (String(e.at) < String(mine.at)) return { status: 'rejected', reason: 'older' }; FT.cancelHogarPct(); }
+      var hh = FT.hogar();
+      FT.set('ft_hogar_pct_in', { id: e.id, by: e.by, pay: pPay, save: pSave, at: e.at, prevPay: FT.hogarPayPct(hh), prevSave: FT.hogarSavePct(hh) });
+      return { status: 'pending' };
+    }
+    if (e.op === 'pctcancel') {
+      var inc = FT.get('ft_hogar_pct_in', null), old = FT.get('ft_hogar_pct_prev', null);
+      if (inc && inc.id === e.cancels) FT.set('ft_hogar_pct_in', null);
+      else if (old && old.id === e.cancels) { // cancelo cuando yo ya habia aceptado
+        FT._applyHogarPct(old.pay, old.save); FT.set('ft_hogar_pct_prev', null);
+        return { status: 'ok', notice: { kind: 'pctundo', by: e.by, total: old.pay + old.save } };
+      }
+      return { status: 'ok' };
     }
     if (e.op === 'rule') {
       if (!Array.isArray(e.rules)) return { status: 'failed', reason: 'op' };
@@ -2380,7 +2484,7 @@ FT.undoNotice = function (id) {
 /** Mis ediciones enviadas con el estado que reporta mi pareja (pendiente/aplicada/fallida/deshecha). */
 FT.sentHogarEdits = function () {
   var pp = FT.partnerProfile(), ack = (pp && pp.data && pp.data.hogarAck) || [], cutoff = Date.now() - 7 * 86400000;
-  return FT.hogarEditsOut().filter(function (e) { return e.op !== 'undo' && new Date(e.at).getTime() > cutoff; }).slice(-5).reverse().map(function (e) {
+  return FT.hogarEditsOut().filter(function (e) { return e.op !== 'undo' && e.op !== 'pct' && e.op !== 'pctcancel' && new Date(e.at).getTime() > cutoff; }).slice(-5).reverse().map(function (e) {
     var a = ack.filter(function (x) { return x.id === e.id; }).pop();
     return Object.assign({}, e, { status: a ? a.status : 'sent', reason: a ? a.reason : '' });
   });
@@ -2609,12 +2713,13 @@ FT.saveReparto = function (v) {
   var sp = Math.max(0, Math.min(50, parseFloat(v.sp) || 0));
   var n0 = u.needsPct != null ? parseFloat(u.needsPct) : 50, w0 = u.wantsPct != null ? parseFloat(u.wantsPct) : 30, rest = 100 - sp;
   var np = (n0 + w0) > 0 ? Math.round(rest * n0 / (n0 + w0) * 10) / 10 : rest, wp = Math.round((rest - np) * 10) / 10;
-  var hp = conn ? Math.max(0, Math.min(99, parseFloat(v.hp) || 0)) : 0;
+  // El % del hogar no cambia hasta que la pareja lo acepte: se calcula con el vigente.
+  var hp = conn ? Math.max(0, Math.min(99, FT.hogarPayPct() + FT.hogarSavePct())) : 0;
   var base = conn ? income * (100 - hp) / 100 : income;
   u.savingsPct = sp; u.needsPct = np; u.wantsPct = wp; u.payAuto = !!v.a;
   u.needs = Math.round(base * np / 100); u.wants = Math.round(base * wp / 100); u.savings = Math.round(base * sp / 100);
   FT.saveUser(u);
-  if (conn) { var h = FT.hogar(); h.payPctHogar = parseFloat(v.pay) || 0; h.saveHogarPct = parseFloat(v.save) || 0; FT.saveHogar(h); }
+  return conn ? FT.requestHogarPct(parseFloat(v.pay) || 0, parseFloat(v.save) || 0) : 'applied';
 };
 /** Hoja "Reparto de mi cheque". o = { onDone } */
 FT.openReparto = function (o) {
@@ -2627,9 +2732,9 @@ FT.openReparto = function (o) {
     saveLabel: es ? 'Guardar' : 'Save',
     onSave: function () {
       var v = ctl.get();
-      FT.saveReparto(v);
+      var sent = FT.saveReparto(v) === 'sent';
       if (v.a && !FT.user().payAnchor && FT.user().payFreq === 'biweekly') FT.toast(es ? 'Para el registro automático quincenal, pon la fecha de tu último pago en Perfil.' : 'For biweekly automatic logging, set your last payday in Profile.');
-      else FT.toast(es ? '✅ Reparto guardado' : '✅ Split saved');
+      else FT.toast(sent ? (es ? '📨 Guardado. El % del hogar cambia cuando tu pareja lo acepte' : '📨 Saved. The household % changes once your partner accepts') : (es ? '✅ Reparto guardado' : '✅ Split saved'));
       if (o.onDone) o.onDone();
     },
     onOpen: function (body) { ctl = FT.repartoMount(body.querySelector('#rpMount'), { c: FT.expectedCheque() || 1000, hogar: conn, hp: pay + save, pay: pay, save: save, sp: u.savingsPct != null ? u.savingsPct : 20, a: !!u.payAuto, freq: u.payFreq || 'weekly' }); }
@@ -4816,7 +4921,8 @@ FT.getNotifications = function () {
     FT.hogarUnassigned().forEach(function (u) { out.push({ icon: '💵', tone: 'amber', url: 'hogar.html', text: FT.money(u.monto, { cents: true }) + (es ? ' del hogar sin asignar a ninguna cuenta' : ' of household money not assigned to any account') }); });
     FT.partnerUnassigned().forEach(function (u) { out.push({ icon: '💵', tone: 'amber', url: 'hogar.html', text: FT.money(u.monto, { cents: true }) + (es ? ' de tu pareja sin asignar a ninguna cuenta' : ' of your partner\'s money not assigned to any account') }); });
     FT.partnerNewJointAccounts().forEach(function (a) { out.push({ info: true, icon: '🏦', tone: 'blue', url: 'hogar.html', text: _escH(a.jointBy || (es ? 'Tu pareja' : 'Your partner')) + (es ? ' agregó la cuenta conjunta «' : ' added the joint account "') + _escH(a.name || '') + (es ? '»' : '"') }); });
-    FT.hogarNotices().forEach(function (nt) { out.push({ info: true, icon: '🏠', tone: 'blue', url: 'hogar.html', text: _escH(nt.by || (es ? 'Tu pareja' : 'Your partner')) + (nt.kind === 'acctfix' ? (es ? ' corrigió «' + _escH(nt.acctName || '') + '»' : ' corrected "' + _escH(nt.acctName || '') + '"') : nt.kind === 'assign' ? (es ? ' asignó un cheque del hogar' : ' assigned a household paycheck') : nt.kind === 'undo' ? (es ? ' deshizo un reparto del hogar' : ' undid a household split') : (es ? ' cambió una regla de reparto' : ' changed a split rule')) }); });
+    (function () { var pi = FT.hogarPctIn(); if (pi) out.push({ icon: '⚖️', tone: 'amber', url: 'hogar.html', text: _escH(pi.by || (es ? 'Tu pareja' : 'Your partner')) + (es ? ' propone ' : ' proposes ') + (pi.pay + pi.save) + (es ? '% de cada cheque al hogar. Falta tu respuesta' : '% of each paycheck to the household. Your answer is needed') }); })();
+    FT.hogarNotices().forEach(function (nt) { if (/^pct/.test(nt.kind)) { out.push({ info: true, icon: '⚖️', tone: 'blue', url: 'hogar.html', text: _escH(FT.pctNoticeText(nt, nt.by || (es ? 'Tu pareja' : 'Your partner'))) }); return; } out.push({ info: true, icon: '🏠', tone: 'blue', url: 'hogar.html', text: _escH(nt.by || (es ? 'Tu pareja' : 'Your partner')) + (nt.kind === 'acctfix' ? (es ? ' corrigió «' + _escH(nt.acctName || '') + '»' : ' corrected "' + _escH(nt.acctName || '') + '"') : nt.kind === 'assign' ? (es ? ' asignó un cheque del hogar' : ' assigned a household paycheck') : nt.kind === 'undo' ? (es ? ' deshizo un reparto del hogar' : ' undid a household split') : (es ? ' cambió una regla de reparto' : ' changed a split rule')) }); });
   } catch (e) {}
 
   // Bloque 3: cada aviso es de "accion" (algo por resolver) o "para que sepas" (info); y trae una clave estable para marcarlo leido.
@@ -5108,12 +5214,14 @@ FT.syncPartner = function () {
         hogarReview: nd.hogarReview !== undefined ? nd.hogarReview : (od.hogarReview || null),
         sinAsignar: nd.sinAsignar !== undefined ? nd.sinAsignar : (od.sinAsignar || []),
         hogarEdits: nd.hogarEdits !== undefined ? nd.hogarEdits : (od.hogarEdits || []),
-        hogarAck: nd.hogarAck !== undefined ? nd.hogarAck : (od.hogarAck || [])
+        hogarAck: nd.hogarAck !== undefined ? nd.hogarAck : (od.hogarAck || []),
+        hogarPct: nd.hogarPct !== undefined ? nd.hogarPct : (od.hogarPct || null)
       };
       var pp = { name: data.name || (old && old.name) || '', email: data.email || h.partnerEmail, income: parseFloat(data.income) || 0, needs: parseFloat(data.needs) || 0, wants: parseFloat(data.wants) || 0, savings: parseFloat(data.savings) || 0, data: merged };
       FT.set(pkey, pp);
       FT.set(K.profileB, pp);
       // Cambios que mi pareja hizo a lo MÍO del hogar (asignar un cheque, una regla...): se aplican aquí.
+      try { FT.settleHogarPct(); } catch (e) {}   // primero la respuesta a lo que yo propuse
       try { FT.processIncomingEdits(merged.hogarEdits); } catch (e) {}
 
       if (nd.fondos) { try { FT.saveHogarFondos(_mergeFondosInto(FT.hogarFondos(), nd.fondos), { noStamp: true }); } catch (e) {} }   // lo que llega de mi pareja conserva SU sello
@@ -5198,7 +5306,8 @@ FT.pushProfileToGAS = function () {
       hogarReview: FT.hogar().myReview || null, // mi respuesta a lo que mi pareja configuró del hogar (ver hogar.html)
       sinAsignar: FT.hogarUnassigned(), // parte del hogar de mis cheques que aún no está en ninguna cuenta
       hogarEdits: FT.hogarEditsOut(), // cambios que hice a lo del hogar de mi pareja (solo hogar)
-      hogarAck: FT.hogarAckOut() // qué pasó con los cambios que ella me mandó
+      hogarAck: FT.hogarAckOut(), // qué pasó con los cambios que ella me mandó
+      hogarPct: { pay: FT.hogarPayPct(hogar), save: FT.hogarSavePct(hogar) }
     };
     var params = new URLSearchParams({ action: 'saveProfile', email: u.email, name: u.name || '', income: u.income || 0, needs: 0, wants: 0, savings: 0, dataJson: JSON.stringify(limited) }); // needs/wants/savings personales ya no se suben (nadie los usa del otro lado)
     fetch(FT.GAS_URL + '?' + params.toString()).catch(function () {});
@@ -7316,6 +7425,7 @@ FT.hogarLocalLeave = function () {
   var hogar = FT.hogar();
   if (hogar.partnerEmail) FT.del('profile_' + hogar.partnerEmail.replace(/[^a-z0-9]/gi, '_'));
   FT.del(K.profileB);
+  ['ft_hogar_pct_out', 'ft_hogar_pct_in', 'ft_hogar_pct_prev', 'ft_hogar_edits_out', 'ft_hogar_ack_out'].forEach(function (k) { FT.del(k); });
   FT.saveHogar({ connected: false, pendingInvite: false, manuallyLeft: true });
 };
 FT.hogarBackupDownload = function (id) {
@@ -7858,17 +7968,25 @@ FT.showSplash = function (force) {
     if (document.getElementById('ft-splash')) return;
     var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
     if (!force && !standalone) return;
-    if (!force) { if (sessionStorage.getItem('ft_splash_seen')) return; sessionStorage.setItem('ft_splash_seen', '1'); }
+    // Dura ~3 s aunque la pagina ya haya cargado. Se guarda hasta cuando, para
+    // que siga en la pagina siguiente si login.html redirige a mitad.
+    var HOLD = 2600, FADE = 400, left = HOLD, resumed = false;
+    if (!force) {
+      var until = parseInt(sessionStorage.getItem('ft_splash_until'), 10);
+      if (until) { left = Math.min(HOLD, until - Date.now()); resumed = true; if (left <= 0) return; }
+      else sessionStorage.setItem('ft_splash_until', String(Date.now() + HOLD));
+    }
     var st = document.createElement('style');
-    st.textContent = '#ft-splash{position:fixed;inset:0;z-index:99999;background:#1A7A4A;display:flex;align-items:center;justify-content:center;pointer-events:none;animation:ftsp-out .45s ease 1.25s forwards}' +
+    st.textContent = '#ft-splash{position:fixed;inset:0;z-index:99999;background:#1A7A4A;display:flex;align-items:center;justify-content:center;animation:ftsp-out ' + FADE + 'ms ease ' + left + 'ms forwards}' +
       '#ft-splash svg{width:min(70vw,320px);height:auto}#ft-splash path{stroke-dasharray:200;stroke-dashoffset:200;animation:ftsp-dr .9s cubic-bezier(.6,0,.2,1) .15s forwards}' +
       '#ft-splash circle{opacity:0;animation:ftsp-dot .25s ease 1s forwards}' +
+      (resumed ? '#ft-splash path{animation:none;stroke-dashoffset:0}#ft-splash circle{animation:none;opacity:1}' : '') +
       '@keyframes ftsp-dr{to{stroke-dashoffset:0}}@keyframes ftsp-dot{to{opacity:1}}@keyframes ftsp-out{to{opacity:0;visibility:hidden}}';
     var el = document.createElement('div'); el.id = 'ft-splash'; el.setAttribute('aria-hidden', 'true');
     el.innerHTML = '<svg viewBox="0 0 210 80"><text x="105" y="42" text-anchor="middle" font-family="Nunito,Segoe UI,sans-serif" font-weight="900" font-size="36" letter-spacing="-.5" fill="#fff">FinTrack</text>' +
       '<path d="M30 66 C72 66 100 65 132 60 S176 54 190 48" stroke="#fff" stroke-width="4.5" stroke-linecap="round" fill="none"/><circle cx="190" cy="48" r="4" fill="#fff"/></svg>';
     (document.head || document.documentElement).appendChild(st); document.documentElement.appendChild(el);
-    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); if (st.parentNode) st.parentNode.removeChild(st); }, 1900);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); if (st.parentNode) st.parentNode.removeChild(st); }, left + FADE + 100);
   } catch (e) {}
 };
 if (!/jsdom/i.test(navigator.userAgent || '')) {

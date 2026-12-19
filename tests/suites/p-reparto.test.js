@@ -1,5 +1,7 @@
 /* Reparto de mi cheque: motor visual (registro y hoja), guardado, aviso del primer cheque automatico y su "Deshacer". */
 module.exports = async function (t, lib) {
+  // El % del hogar ahora lo acepta la pareja: esto simula su "si".
+  var aceptar = function (FT) { var o = FT.hogarPctOut(); if (!o) return; FT.partnerProfile = function () { return { data: { hogarAck: [{ id: o.id, status: 'ok' }] } }; }; FT.settleHogarPct(); };
   var DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   var today = lib.localISO(), todayName = DAYS[new Date().getDay()];
   var autoUser = { payAuto: true, payFreq: 'weekly', payDay: todayName, createdAt: new Date().toISOString(), income: 2800, savingsPct: 20, needsPct: 50, wantsPct: 30 };
@@ -86,6 +88,7 @@ module.exports = async function (t, lib) {
   lib.click(w, box.querySelector('[data-ed=hp]')); pin = box.querySelector('input.rp-pin'); pin.value = '62.5'; pin.dispatchEvent(new w.Event('blur'));
   t.check('el hogar acepta decimales y recalcula', /62\.5%/.test(box.textContent) && /\$938/.test(box.textContent));
   lib.click(w, last('.ft-modal-foot [data-save]'));
+  aceptar(FT);
   var hg = FT.hogar();
   t.check('guarda el % del hogar manteniendo la proporcion necesidades/ahorro', Math.abs((hg.payPctHogar + hg.saveHogarPct) - 62.5) < 0.02 && hg.payPctHogar > hg.saveHogarPct, hg.payPctHogar + '+' + hg.saveHogarPct);
   t.check('lo personal baja a 37.5%', Math.abs(FT.personalPct() - 37.5) < 0.02, FT.personalPct());
@@ -109,6 +112,7 @@ module.exports = async function (t, lib) {
   lib.click(w, box.querySelector('[data-ed=pay]')); pin = box.querySelector('input.rp-pin'); pin.value = '40'; pin.dispatchEvent(new w.Event('blur'));
   lib.click(w, box.querySelector('[data-ed=save]')); pin = box.querySelector('input.rp-pin'); pin.value = '0'; pin.dispatchEvent(new w.Event('blur'));
   lib.click(w, last('.ft-modal-foot [data-save]'));
+  aceptar(FT);
   t.check('escribir 0 en el ahorro del hogar se guarda como 0', FT.hogar().payPctHogar === 40 && FT.hogar().saveHogarPct === 0, FT.hogar().payPctHogar + '/' + FT.hogar().saveHogarPct);
   t.check('un cheque con ese reparto aparta 40% al hogar (no 50%)', Math.abs(FT.hogarTotalPct() - 40) < 0.01);
   FT.openReparto({}); box = last('.ft-modal-box');

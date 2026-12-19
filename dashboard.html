@@ -521,7 +521,12 @@ function mrow(label, key, spent, limit, pct, color) {
 /* Bloque 3 (dic-2026): en el Inicio hay UNA sola tarjeta de prioridad, la mas urgente: pagos atorados > pagos por aprobar >
    primer cheque automatico > "Empieza aqui". Todo lo demas vive en la campana (agrupado) y en Mi dinero. */
 function priorityCardHTML(es) {
-  return stuckDebtsCardHTML(es) || pendingApprovalsCardHTML(es) || autoChequeCardHTML(es) || startCardHTML(es) || '';
+  return stuckDebtsCardHTML(es) || pctPendingCardHTML(es) || pendingApprovalsCardHTML(es) || autoChequeCardHTML(es) || startCardHTML(es) || '';
+}
+function pctPendingCardHTML(es) {
+  var p = FT.hogarPctIn(); if (!p) return '';
+  var by = String(p.by || (es ? 'Tu pareja' : 'Your partner')).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; });
+  return '<div class="ft-card tap" style="cursor:pointer;border-top:3px solid #E0A800;box-shadow:0 14px 30px -14px rgba(20,20,30,.24),inset 0 1px 0 #fff" onclick="location.href=\'hogar.html\'"><div style="font-size:14px;font-weight:800">⚖️ ' + by + (es ? ' propone ' : ' proposes ') + (p.pay + p.save) + (es ? '% al hogar' : '% to the household') + '</div><div style="font-size:12px;color:var(--text3);margin-top:3px">' + (es ? 'Toca para ver y responder ›' : 'Tap to review and answer ›') + '</div></div>';
 }
 function pendingApprovalsCardHTML(es) {
   var items; try { items = FT.pendingDebtApprovals(); } catch (e) { items = []; }
