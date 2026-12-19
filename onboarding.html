@@ -475,10 +475,10 @@ function obSplitHtml() {
   var inp = 'width:100%;box-sizing:border-box;min-width:0;background:#fff;border:1.5px solid var(--hair);border-radius:10px;padding:9px 10px;font-size:14px;font-family:var(--ui-font)';
   var lab = 'display:block;font-size:11px;font-weight:800;color:var(--text2);margin:0 0 3px';
   return '<div style="margin-top:10px;border-top:1px solid var(--hair);padding-top:10px"><b style="font-size:12.5px">' + (L ? '¿Qué parte de TU cheque va al hogar?' : 'What part of YOUR paycheck goes to the household?') + '</b>' +
-    '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:6px"><div><label for="obPayPct" style="' + lab + '">' + (L ? 'Gastos %' : 'Bills %') + '</label><input id="obPayPct" type="text" inputmode="decimal" style="' + inp + '" value="' + (FT.hogarPayPct(h)) + '" oninput="obSplitInput()"></div>' +
-    '<div><label for="obSavePct" style="' + lab + '">' + (L ? 'Ahorro %' : 'Savings %') + '</label><input id="obSavePct" type="text" inputmode="decimal" style="' + inp + '" value="' + (h.saveHogarPct != null ? parseFloat(h.saveHogarPct) : 10) + '" oninput="obSplitInput()"></div></div>' +
+    '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:6px"><div><label for="obPayPct" style="' + lab + '">' + (L ? 'Gastos %' : 'Bills %') + '</label><input id="obPayPct" type="text" inputmode="decimal" style="' + inp + '" value="' + (FT.hogarPayPct(h)) + '" onchange="obSplitInput()"></div>' +
+    '<div><label for="obSavePct" style="' + lab + '">' + (L ? 'Ahorro %' : 'Savings %') + '</label><input id="obSavePct" type="text" inputmode="decimal" style="' + inp + '" value="' + (h.saveHogarPct != null ? parseFloat(h.saveHogarPct) : 10) + '" onchange="obSplitInput()"></div></div>' +
     '<div id="obSplitPrev" style="font-size:12px;color:var(--text2);margin-top:6px;line-height:1.45">' + obSplitPrevText() + '</div>' +
-    (pn ? '<div style="font-size:10.5px;color:var(--text3);margin-top:2px">' + (L ? 'Es solo tu cheque: ' + pn + ' pone el suyo en su teléfono.' : 'This is only your paycheck: ' + pn + ' sets theirs on their phone.') + '</div>' : '') + '</div>';
+    (pn ? '<div style="font-size:10.5px;color:var(--text3);margin-top:2px">' + (L ? 'Este % es de los dos: si lo cambias, ' + pn + ' tiene que aceptarlo.' : 'This % is shared: if you change it, ' + pn + ' has to accept it.') + '</div>' : '') + '</div>';
 }
 function obSplitPrevText() {
   var L = FT.lang === 'es', h = FT.hogar(), u = FT.user(), inc = parseFloat(u.income) || 0, per = FT.checksPerMonth(u.payFreq), tot = Math.min(100, (FT.hogarPayPct(h)) + (h.saveHogarPct != null ? parseFloat(h.saveHogarPct) : 10));
@@ -492,8 +492,9 @@ function obSplitInput() {
   // Mínimo 1: en el resto de la app un 0 se lee como "sin dato" (50 % / 10 %), así que no se guarda un 0.
   a = Math.max(1, Math.min(99, a || 50)); b = Math.max(1, Math.min(100 - a, b || 10));
   document.getElementById('obPayPct').value = a; document.getElementById('obSavePct').value = b;
-  var h = FT.hogar(); h.payPctHogar = a; h.saveHogarPct = b; FT.saveHogar(h);
+  var r = FT.requestHogarPct(a, b);
   document.getElementById('obSplitPrev').innerHTML = obSplitPrevText();
+  if (r === 'sent') FT.toast(FT.lang === 'es' ? '📨 Enviado. Cambia cuando tu pareja lo acepte' : '📨 Sent. It changes once your partner accepts');
 }
 function renderHogarCard() {
   var L = FT.lang === 'es';

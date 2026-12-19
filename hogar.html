@@ -33,14 +33,17 @@
 .hg-hero .mem .p{font-size:10px;color:var(--text3);margin-top:2px;}
 .hg-hero .box{background:var(--sunk);border-radius:12px;padding:12px;}
 .hg-hero .box .r{display:flex;justify-content:space-between;font-size:11px;color:var(--text2);margin-bottom:6px;}
-.hg-quick{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px;}
-.hg-qi{display:flex;align-items:center;gap:10px;padding:12px;border-radius:16px;background:var(--white);border:1px solid var(--hair);cursor:pointer;}
+.hg-box{background:var(--white);border:1px solid var(--hair);border-top:3px solid var(--g-main);border-radius:18px;padding:12px 16px 6px;margin-bottom:14px;box-shadow:0 14px 30px -16px rgba(20,20,30,.26),inset 0 1px 0 #fff;}
+.hg-box h3{display:flex;justify-content:space-between;gap:8px;margin:0 0 2px;font-size:14px;}
+.hg-row{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--hair);cursor:pointer;font-size:13.5px;}
+.hg-row .t{flex:1;min-width:0;font-weight:700;}
+.hg-row .v{font-weight:800;text-align:right;}
+.hg-acts{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:14px;}
+.hg-acts button{margin:0;padding:12px 4px;box-shadow:0 10px 20px -12px rgba(20,20,30,.35);}
 .hg-more summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--blue);margin-top:12px;list-style:none;}
 .hg-more summary::-webkit-details-marker{display:none;}
 .hg-more summary::after{content:' ▾';}
 .hg-more[open] summary::after{content:' ▴';}
-.hg-qi .t{font-size:12.5px;font-weight:800;}
-.hg-qi .s{font-size:10px;color:var(--text3);}
 .mode-card{border:2px solid var(--hair);border-radius:16px;padding:16px;cursor:pointer;margin-bottom:10px;position:relative;}
 .mode-card.recommended::after{content:'⭐';position:absolute;top:14px;right:14px;font-size:13px;}
 .mc-head{display:flex;align-items:center;gap:12px;margin-bottom:10px;}
@@ -253,6 +256,7 @@ function startPartnerPolling() {
 
 /* ── SELECTOR DE MODO ── */
 function renderModeSelector() {
+  setTimeout(function () { var r = document.getElementById('root'), c = pctCardHtml(_escHg(FT.hogar().partnerName || (es() ? 'Tu pareja' : 'Your partner')), calcHogar()); if (r && c && !document.getElementById('pctIn')) r.insertAdjacentHTML('afterbegin', c); }, 0);
   var L = es(), pp = FT.partnerProfile();
   var myIncome = FT.user().income || 0, partnerIncome = pp ? (pp.income || 0) : 0, total = myIncome + partnerIncome;
   var myPct = total > 0 ? Math.round(myIncome / total * 100) : 50, partnerPct = 100 - myPct;
@@ -369,6 +373,8 @@ function renderDashboard(hogar) {
   _patriH = { checkTotal: checkTotal, invTotal: invTotal, metasTotal: metasTotal, emergTotal: emergTotal, total: patrimonioHogar };
 
   var h =
+    '<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button type="button" class="tap" id="hgAjustes" onclick="openHogarAjustes()" style="border:1px solid var(--hair);background:var(--white);border-radius:99px;padding:7px 13px;font:700 12px inherit;font-family:inherit;color:var(--text2);cursor:pointer">⚙️ ' + (L ? 'Ajustes' : 'Settings') + '</button></div>' +
+    pctCardHtml(partnerName, calc) +
     unassignedCardsHtml(partnerName) +
     newAcctCardsHtml(partnerName) +
     changeCardsHtml(partnerName) +
@@ -378,6 +384,7 @@ function renderDashboard(hogar) {
       '<div class="amt" style="margin-bottom:10px">' + FT.money(spentH, { cents: true }) + '</div>' +
       '<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;margin-bottom:6px"><span>' + (L ? 'Presupuesto ' : 'Budget ') + FT.money(hogarBudgetHero, { cents: true }) + '</span><span style="color:' + (budLeftH < 0 ? 'var(--red)' : 'var(--g-main)') + '">' + FT.money(budLeftH, { cents: true }) + ' ' + (L ? 'restante' : 'left') + '</span></div>' +
       '<div class="ft-track" style="height:6px"><div class="ft-fill" data-pct="' + budPctH + '" style="width:0;background:' + (budPctH >= 90 ? 'var(--red)' : 'var(--g-main)') + '"></div></div>' +
+      '<div style="font-size:12px;color:var(--text3);margin-top:8px">' + (L ? 'Tú aportas ' : 'You add ') + '<b style="color:var(--text2)">' + FT.money(myBudgetHero) + '</b> · ' + partnerName + ' <b style="color:var(--text2)">' + FT.money(partnerBudgetHero) + '</b></div>' +
       '<details class="hg-more"><summary>' + (L ? 'Ver detalle del presupuesto' : 'Budget details') + '</summary>' +
         '<div style="font-size:11px;color:var(--text3);margin:10px 0 8px">' + (L ? 'Presupuesto del hogar (' + hogarPctTotal + '% de cada cheque)' : 'Household budget (' + hogarPctTotal + '% of each paycheck)') + '</div>' +
         '<div class="members">' +
@@ -391,48 +398,35 @@ function renderDashboard(hogar) {
       '</details>' +
     '</div>' +
 
-    hgQuickHtml([
-      [1, qItem('🛡️', 'pink', L ? 'Emergencia' : 'Emergency', emergTileSub(), "openEmergDetail()")],
-      [chequesTilePri(), qItem('🧾', 'peach', L ? 'Cheques' : 'Paychecks', chequesTileSub(), "openChequesSheet()")],
-      [2, qItem('🏦', 'sky', L ? 'Cuentas' : 'Accounts', myChecking.length || partnerChecking.length ? FT.money(checkTotal, { cents: true }) : (L ? 'Agregar cuenta' : 'Add account'), "FT.checkingAccountsScreen(true)")],
-      [3, qItem('🎯', 'pink', L ? 'Metas' : 'Goals', metasTotal > 0 ? FT.money(metasTotal) : (L ? 'Crear meta' : 'Add goal'), "switchTab('metas')")],
-      [4, qItem('💎', 'mint', L ? 'Patrimonio' : 'Net worth', FT.money(patrimonioHogar), "openPatrimonio()")],
-      [5, qItem('💳', 'peach', L ? 'Deudas' : 'Debts', sharedDebtsN ? sharedDebtsN + (L ? ' compartida(s)' : ' shared') : (L ? 'Sin deudas' : 'No debts'), "switchTab('deudas')")],
-      [7, qItem('📈', 'mint', L ? 'Inversiones' : 'Investments', hogarInv.length ? FT.money(invTotal) : (L ? 'Sin registrar' : 'None yet'), "switchTab('inversiones')")],
-      [8, qItem('🏠', 'coral', L ? 'Servicios' : 'Services', servicios.length ? FT.money(servTotal) + '/' + (L ? 'mes' : 'mo') : (L ? 'Sin registrar' : 'None yet'), "go('servicios.html')")]
-    ]) +
-
-    '<div class="ft-section"><div class="ft-section-head"><h3>' + (L ? 'Gasto por categoría' : 'Spending by category') + '</h3></div>' +
-      (catItemsH.length ? FT.catBars(catItemsH, { max: 6, scope: 'hogar', month: mkH }) + '<div class="d-legend" style="font-size:10.5px;color:var(--text3);margin-top:6px">' + (L ? 'Toca una barra para ver esos gastos' : 'Tap a bar to see those expenses') + '</div>'
-        : '<div class="ft-empty">' + (L ? 'Sin gastos del hogar este mes' : 'No household spending this month') + '</div>') +
+    '<div class="hg-acts">' +
+      '<button type="button" class="ft-btn ft-btn-primary tap" onclick="FT.openEntry(\'gasto\',{hogar:true})">+ ' + (L ? 'Gasto' : 'Expense') + '</button>' +
+      '<button type="button" class="ft-btn ft-btn-ghost tap" onclick="openDepositar()">' + (L ? 'Depositar' : 'Deposit') + '</button>' +
+      '<button type="button" class="ft-btn ft-btn-ghost tap" onclick="openChequesSheet()">' + (L ? 'Cheques' : 'Paychecks') + (_pendingAll() ? ' <span style="background:#B7791F;color:#fff;border-radius:99px;padding:0 7px;font-size:11px">' + _pendingAll() + '</span>' : '') + '</button>' +
     '</div>' +
 
-    '<div class="ft-section" id="recentH"><div class="ft-section-head"><h3>' + (L ? 'Últimos movimientos' : 'Recent activity') + '</h3><button class="link" onclick="go(\'historial.html?f=hogar&m=' + mkH + '\')">' + (L ? 'Ver todos' : 'See all') + '</button></div>' +
-      (recentH.length ? recentH.map(function (t, i) { return FT.txRow(t, i, { partner: true }); }).join('') : '<div class="ft-empty">' + (L ? 'Aún no hay movimientos del hogar' : 'No household activity yet') + '</div>') +
+    '<div class="hg-box"><h3 class="tap" style="cursor:pointer" onclick="openPatrimonio()"><span>' + (L ? 'Dinero del hogar' : 'Household money') + '</span><span>' + FT.money(patrimonioHogar) + '</span></h3>' +
+      hgRow('🏦', L ? 'Cuentas' : 'Accounts', myChecking.length || partnerChecking.length ? FT.money(checkTotal, { cents: true }) : (L ? 'Agregar' : 'Add'), 'FT.checkingAccountsScreen(true)') +
+      hgRow('🛡️', L ? 'Emergencia' : 'Emergency', emergTileSub(), 'openEmergDetail()') +
+      hgRow('🎯', L ? 'Metas' : 'Goals', metasTotal > 0 ? FT.money(metasTotal) : (L ? 'Crear meta' : 'Add goal'), "switchTab('metas')") +
+      hgRow('📈', L ? 'Inversiones' : 'Investments', hogarInv.length ? FT.money(invTotal) : (L ? 'Sin registrar' : 'None yet'), "switchTab('inversiones')") +
     '</div>' +
 
-    '<div style="display:flex;align-items:center;justify-content:space-between;margin:14px 0">' +
-      '<span style="background:var(--g-light);color:var(--g-dark);font-size:11px;font-weight:700;padding:6px 13px;border-radius:20px">' + (modeLabels[hogar.mode] || hogar.mode) + '</span>' +
-      '<button class="tap" style="background:none;border:none;font-size:12px;font-weight:700;color:var(--blue);cursor:pointer" onclick="changeMode()">' + (L ? 'Cambiar modo' : 'Change mode') + ' →</button>' +
+    '<div class="hg-box"><h3><span>' + (L ? 'Pagos del hogar' : 'Household payments') + '</span></h3>' +
+      hgRow('📅', L ? 'Programados' : 'Scheduled', '', "go('recurrentes.html')") +
+      hgRow('🏠', L ? 'Servicios' : 'Services', servicios.length ? FT.money(servTotal) + '/' + (L ? 'mes' : 'mo') : (L ? 'Sin registrar' : 'None yet'), "go('servicios.html')") +
+      hgRow('💳', L ? 'Deudas' : 'Debts', sharedDebtsN ? sharedDebtsN + (L ? ' compartida(s)' : ' shared') : (L ? 'Sin deudas' : 'No debts'), "switchTab('deudas')") +
     '</div>' +
 
-    '<div style="font-size:11px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:.4px;margin:4px 4px 8px">' + (L ? 'Más del hogar' : 'More') + '</div>' +
-    '<div class="ft-chip-row" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;margin-bottom:14px">' +
-      [['resumen', '📊 ' + (L ? 'Reparto' : 'Split')], ['depositos', '💰 ' + (L ? 'Depósitos' : 'Deposits')], ['gastoshogar', '🧾 ' + (L ? 'Gastos hogar' : 'Household spend')],
-       ['distribucion', '💰 ' + (L ? 'Distribución' : 'Distribution')], ['deudas', '💳 ' + (L ? 'Deudas' : 'Debts')], ['inversiones', '📈 ' + (L ? 'Inversiones' : 'Investments')],
-       ['metas', '🎯 ' + (L ? 'Metas' : 'Goals')], ['guia', '📋 ' + (L ? 'Guía' : 'Guide')]]
-        .map(function (t) { return '<button class="tap" data-tabbtn="' + t[0] + '" style="flex-shrink:0;background:' + (activeTab === t[0] ? 'var(--ink)' : 'var(--sunk)') + ';border:1.5px solid ' + (activeTab === t[0] ? 'var(--ink)' : 'var(--hair)') + ';color:' + (activeTab === t[0] ? '#fff' : 'var(--text2)') + ';border-radius:99px;padding:7px 14px;font-size:12px;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap">' + t[1] + '</button>'; }).join('') +
-    '</div>' +
     '<div id="tabContent"></div>' +
 
-    // El acceso a Servicios ya está arriba en "Accesos rápidos del hogar"
-    // (qItem 🏠 Servicios) -- este botón de aquí abajo era el mismo destino
-    // repetido dos veces en la misma pantalla.
-    '<div style="margin-top:16px">' + (FT.hogarBackups().length ? '<button class="ft-btn ft-btn-ghost tap" style="margin-bottom:8px" onclick="FT.openHogarBackups()">💾 ' + (L ? 'Copias del hogar (' : 'Household copies (') + FT.hogarBackups().length + ')</button>' : '') + '<button class="ft-btn ft-btn-ghost tap" style="color:var(--red)" onclick="leaveHousehold()">' + (L ? 'Salir del hogar' : 'Leave household') + '</button></div>';
+    '<div class="ft-section" id="recentH"><div class="ft-section-head"><h3>' + (L ? 'Últimos movimientos' : 'Recent activity') + '</h3><button class="link" onclick="go(\'historial.html?f=hogar&m=' + mkH + '\')">' + (L ? 'Ver todos' : 'See all') + '</button></div>' +
+      (recentH.length ? recentH.slice(0, 3).map(function (t, i) { return FT.txRow(t, i, { partner: true }); }).join('') : '<div class="ft-empty">' + (L ? 'Aún no hay movimientos del hogar' : 'No household activity yet') + '</div>') +
+      (catItemsH.length ? '<details class="hg-more"><summary>' + (L ? 'Gasto por categoría' : 'Spending by category') + '</summary><div style="margin-top:10px">' + FT.catBars(catItemsH, { max: 6, scope: 'hogar', month: mkH }) + '</div></details>' : '') +
+    '</div>';
 
   document.getElementById('root').innerHTML = h;
   requestAnimationFrame(function () { document.querySelectorAll('.ft-fill[data-pct]').forEach(function (f) { f.style.width = f.getAttribute('data-pct') + '%'; }); });
-  document.querySelectorAll('[data-tabbtn]').forEach(function (b) { b.onclick = function () { var k = b.getAttribute('data-tabbtn'); switchTab(activeTab === k ? '' : k); }; });
+
   // Tocar un movimiento reciente abre su detalle (los de tu pareja, solo lectura).
   document.querySelectorAll('#recentH .ft-tx[data-txid]').forEach(function (row) {
     row.addEventListener('click', function () {
@@ -507,6 +501,7 @@ function changeCardsHtml(partnerName) {
   var L = es(), out = '';
   FT.hogarNotices().forEach(function (nt) {
     var by = nt.by ? _escHg(nt.by) : partnerName, id = _safeId(nt.id);
+    if (/^pct/.test(nt.kind)) { out += '<div class="ft-card" style="background:var(--g-light)"><div style="font-size:13px;font-weight:800">⚖️ ' + FT.pctNoticeText(nt, by) + '</div><button class="ft-btn ft-btn-ghost tap" style="margin:8px 0 0" onclick="FT.markNoticeSeen(\'' + id + '\')">' + (L ? 'Entendido' : 'Got it') + '</button></div>'; return; }
     var title = nt.kind === 'acctfix' ? (L ? by + ' corrigió «' + _escHg(nt.acctName || '') + '»: ' + FT.money(nt.from, { cents: true }) + ' → ' + FT.money(nt.to, { cents: true }) : by + ' corrected "' + _escHg(nt.acctName || '') + '": ' + FT.money(nt.from, { cents: true }) + ' → ' + FT.money(nt.to, { cents: true }))
       : nt.kind === 'assign' ? (L ? by + ' asignó tu cheque' + (nt.fecha ? ' del ' + FT.date(nt.fecha) : '') : by + ' assigned your paycheck' + (nt.fecha ? ' of ' + FT.date(nt.fecha) : ''))
       : nt.kind === 'undo' ? (L ? by + ' deshizo un reparto del hogar' : by + ' undid a household split') : (L ? by + ' cambió tu regla de reparto' : by + ' changed your split rule');
@@ -540,21 +535,54 @@ function emergTileSub() {
 function _myCheques() { return FT.cheques().filter(function (c) { return c.tipo === 'nuevo' && (parseFloat(c.hogarAmt) || 0) > 0; }).sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); }); }
 function _pendingChq() { return _myCheques().slice(0, 8).filter(function (c) { return (parseFloat(c.hogarSinAsignar) || 0) > 0.5; }); }
 function _pendingAll() { return _pendingChq().length + (FT.hogar().connected ? FT.partnerUnassigned().length : 0); }
-function chequesTilePri() { return _pendingAll() ? 0 : 6; }
-function chequesTileSub() {
-  var n = _pendingAll(), L = es();
-  if (n) return '<span style="color:#B7791F;font-weight:800">' + n + (L ? ' sin asignar' : ' unassigned') + '</span>';
-  return _myCheques().length ? (L ? 'Todo asignado' : 'All assigned') : (L ? 'Sin cheques' : 'No paychecks');
+function hgRow(ico, label, val, js) {
+  return '<div class="hg-row tap" role="button" tabindex="0" onclick="' + js + '"><span>' + ico + '</span><span class="t">' + label + '</span><span class="v">' + val + '</span><span style="color:var(--text3)">›</span></div>';
 }
-function hgQuickHtml(list) {
-  var L = es(), open = false;
-  try { open = FT.getRaw('ft_hogar_tiles_open') === '1'; } catch (e) {}
-  list = list.slice().sort(function (a, b) { return a[0] - b[0]; });
-  var show = open ? list : list.slice(0, 4);
-  return '<div class="hg-quick">' + show.map(function (x) { return x[1]; }).join('') + '</div>' +
-    '<button type="button" class="tap" onclick="toggleHgTiles()" style="display:block;width:100%;border:0;background:none;color:var(--text3);font:600 12.5px inherit;font-family:inherit;cursor:pointer;padding:8px;margin-bottom:4px">' + (open ? (L ? 'Ver menos ▴' : 'Show less ▴') : (L ? 'Ver todos (' + list.length + ') ▾' : 'Show all (' + list.length + ') ▾')) + '</button>';
+/* El % del hogar lo aceptan los dos: aqui se responde o se espera. */
+function pctCardHtml(partnerName, calc) {
+  var L = es(), pin = FT.hogarPctIn(), pout = FT.hogarPctOut(), now = FT.hogarPayPct() + FT.hogarSavePct();
+  function row(a, b) { return '<div class="ft-row"><span class="k">' + a + '</span><span class="v">' + b + '</span></div>'; }
+  if (pin) {
+    var nw = pin.pay + pin.save, id = _safeId(pin.id), by = pin.by ? _escHg(pin.by) : partnerName;
+    return '<div class="hg-box" id="pctIn" style="border-top-color:#E0A800;padding-bottom:14px"><h3><span>⚖️ ' + (L ? by + ' quiere cambiar el % del hogar' : by + ' wants to change the household %') + '</span></h3>' +
+      row(L ? 'Ahora' : 'Now', now + '% <small style="color:var(--text3)">(' + FT.hogarPayPct() + ' + ' + FT.hogarSavePct() + ')</small>') +
+      row(L ? 'Propuesta' : 'Proposed', nw + '% <small style="color:var(--text3)">(' + pin.pay + ' + ' + pin.save + ')</small>') +
+      (calc.myIncome > 0 ? '<div style="font-size:12px;color:var(--text3);margin-top:4px">' + (L ? 'Tú aportarías ' + FT.money(calc.myIncome * nw / 100) + ' al mes en vez de ' + FT.money(calc.myIncome * now / 100) : 'You would add ' + FT.money(calc.myIncome * nw / 100) + ' a month instead of ' + FT.money(calc.myIncome * now / 100)) + '</div>' : '') +
+      '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="ft-btn ft-btn-primary tap" data-pct-ok="1" style="margin:0;flex:1" onclick="responderPct(\'' + id + '\',true)">' + (L ? 'Aceptar' : 'Accept') + '</button><button type="button" class="ft-btn ft-btn-ghost tap" data-pct-no="1" style="margin:0;flex:1" onclick="responderPct(\'' + id + '\',false)">' + (L ? 'Rechazar' : 'Decline') + '</button></div></div>';
+  }
+  if (pout) return '<div class="hg-box" id="pctOut" style="border-top-color:#E0A800;padding-bottom:12px"><h3><span>⏳ ' + (L ? 'Esperando que ' + partnerName + ' acepte ' : 'Waiting for ' + partnerName + ' to accept ') + (pout.pay + pout.save) + '%</span></h3><div style="font-size:12px;color:var(--text3)">' + (L ? 'Mientras tanto sigue ' + now + '%.' : 'Meanwhile it stays at ' + now + '%.') + ' <button type="button" class="tap" onclick="FT.cancelHogarPct();render()" style="border:0;background:none;color:var(--blue);font:700 12px inherit;font-family:inherit;cursor:pointer">' + (L ? 'Cancelar' : 'Cancel') + '</button></div></div>';
+  var mm = FT.hogarPctMismatch();
+  if (mm) return '<div class="hg-box" id="pctDiff" style="border-top-color:#E0A800;padding-bottom:12px"><h3><span>⚖️ ' + (L ? 'Tienen % distintos' : 'Your % do not match') + '</span></h3>' + row(L ? 'En tu teléfono' : 'On your phone', now + '%') + row(L ? 'En el de ' + partnerName : 'On ' + partnerName + "'s", (mm.pay + mm.save) + '%') + '<button type="button" class="ft-btn ft-btn-ghost tap" style="margin:10px 0 0" onclick="proponerMiPct()">' + (L ? 'Proponer mi ' + now + '%' : 'Propose my ' + now + '%') + '</button></div>';
+  return '';
 }
-function toggleHgTiles() { try { FT.setRaw('ft_hogar_tiles_open', FT.getRaw('ft_hogar_tiles_open') === '1' ? '0' : '1'); } catch (e) {} render(); }
+function proponerMiPct() { FT.requestHogarPct(FT.hogarPayPct(), FT.hogarSavePct(), true); render(); }
+function responderPct(id, ok) {
+  var p = FT.hogarPctIn(); if (!p || _safeId(p.id) !== id) { render(); return; }
+  FT.answerHogarPct(p.id, ok);
+  FT.toast(ok ? (es() ? '✅ Aceptado' : '✅ Accepted') : (es() ? 'Rechazado. Sigue el % de antes' : 'Declined. The previous % stays'));
+  render();
+}
+function openDepositar() {
+  var L = es(), metas = FT.hogarFondos().metas || [];
+  if (!metas.length) { abrirAporteModal('emerg'); return; }
+  FT.sheet({ title: L ? '¿A dónde depositas?' : 'Deposit to', html: '<div class="hg-row tap" onclick="FT.closeTop();abrirAporteModal(\'emerg\')"><span>🛡️</span><span class="t">' + (L ? 'Emergencia' : 'Emergency') + '</span><span>›</span></div>' +
+    metas.map(function (m, i) { return '<div class="hg-row tap" onclick="FT.closeTop();abrirAporteModal(\'meta\',' + i + ')"><span>🎯</span><span class="t">' + _escHg(m.nombre || m.name || (L ? 'Meta' : 'Goal')) + '</span><span>›</span></div>'; }).join('') });
+}
+/* Lo que casi no se usa vive aqui. */
+function openHogarAjustes() {
+  var L = es(), n = FT.hogarBackups().length;
+  function row(ico, label, val, js) { return hgRow(ico, label, val, 'FT.closeTop();' + js); }
+  FT.sheet({ title: '⚙️ ' + (L ? 'Ajustes del hogar' : 'Household settings'), html:
+    row('⚖️', L ? 'Reparto y %' : 'Split and %', (FT.hogarPayPct() + FT.hogarSavePct()) + '%', 'FT.openReparto({onDone:render})') +
+    row('📊', L ? 'Distribución' : 'Distribution', '', "switchTab('distribucion')") +
+    row('🧮', L ? 'Resumen del gasto' : 'Spending summary', '', "switchTab('resumen')") +
+    row('💰', L ? 'Depósitos' : 'Deposits', '', "switchTab('depositos')") +
+    row('🧾', L ? 'Gastos del hogar' : 'Household spending', '', "switchTab('gastoshogar')") +
+    row('🔄', L ? 'Cambiar modo' : 'Change mode', '', 'changeMode()') +
+    row('📋', L ? 'Cómo funciona' : 'How it works', '', "switchTab('guia')") +
+    (n ? row('💾', L ? 'Copias del hogar' : 'Household copies', n, 'FT.openHogarBackups()') : '') +
+    '<div class="hg-row tap" onclick="FT.closeTop();leaveHousehold()" style="color:var(--red)"><span>🚪</span><span class="t">' + (L ? 'Salir del hogar' : 'Leave household') + '</span></div>' });
+}
 function openEmergDetail() {
   var L = es(), e = FT.hogarFondos().emerg || {}, actual = parseFloat(e.actual) || 0, meta = parseFloat(e.meta) || 0;
   if (!actual && !meta) { configFondo('emerg'); return; }
@@ -679,10 +707,6 @@ function answerReview(status) {
     onSave: function (body) { send((body.querySelector('#rvNote').value || '').trim().slice(0, 200)); }
   });
 }
-function qItem(ico, pastel, label, sub, onclickJs) {
-  return '<div class="hg-qi tap" role="button" tabindex="0" onclick="' + onclickJs + '"><div class="ic ft-tx-ico ' + pastel + '" style="width:34px;height:34px;font-size:15px">' + ico + '</div>' +
-    '<div style="flex:1;min-width:0"><div class="t">' + label + '</div><div class="s">' + sub + '</div></div></div>';
-}
 function switchTab(tab) {
   activeTab = tab; render();
   // Al abrir un detalle desde un acceso rápido, llevar la vista hasta él.
@@ -708,7 +732,7 @@ function renderTab(calc, partnerName) {
   calc = calc || calcHogar(); partnerName = partnerName || _escHg(FT.hogar().partnerName || (es() ? 'Tu pareja' : 'Your partner'));
   var c = document.getElementById('tabContent'); if (!c) return;
   var fn = { resumen: tabResumen, depositos: tabDepositos, gastoshogar: tabGastos, distribucion: tabDistribucion, deudas: tabDeudas, inversiones: tabInversiones, metas: tabMetas, guia: tabGuia }[activeTab];
-  c.innerHTML = fn ? fn(calc, partnerName) : '';
+  c.innerHTML = fn ? '<div style="text-align:right;margin-bottom:6px"><button type="button" class="tap" onclick="switchTab(\'\')" style="border:0;background:none;color:var(--blue);font:700 12px inherit;font-family:inherit;cursor:pointer">' + (es() ? 'Cerrar ✕' : 'Close ✕') + '</button></div>' + fn(calc, partnerName) : '';
   requestAnimationFrame(function () { c.querySelectorAll('.ft-fill[data-pct]').forEach(function (f) { f.style.width = f.getAttribute('data-pct') + '%'; }); });
 }
 
@@ -1150,9 +1174,9 @@ function tabDistribucion(calc, partnerName) {
     '<div id="distConfig" style="display:none;background:var(--sunk);border-radius:14px;padding:14px;margin-bottom:14px">' +
       '<div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;margin-bottom:12px">' + (L ? 'Configurar porcentajes' : 'Configure percentages') + '</div>' +
       '<div style="margin-bottom:10px"><label style="font-size:12px;font-weight:600;display:flex;justify-content:space-between"><span>' + (L ? 'Al hogar (gastos compartidos)' : 'To household (shared expenses)') + '</span><span id="payPctVal">' + payPct + '%</span></label>' +
-      '<input type="range" min="10" max="80" value="' + payPct + '" step="5" id="paySlider" oninput="document.getElementById(\'payPctVal\').textContent=this.value+\'%\';updateDistPreview()" style="width:100%;margin-top:4px"></div>' +
+      '<input type="range" min="10" max="80" value="' + payPct + '" step="5" id="paySlider" oninput="this.dataset.moved=1;document.getElementById(\'payPctVal\').textContent=this.value+\'%\';updateDistPreview()" style="width:100%;margin-top:4px"></div>' +
       '<div style="margin-bottom:10px"><label style="font-size:12px;font-weight:600;display:flex;justify-content:space-between"><span>' + (L ? 'A ahorro del hogar' : 'To household savings') + '</span><span id="savePctVal">' + savePct + '%</span></label>' +
-      '<input type="range" min="0" max="30" value="' + savePct + '" step="5" id="saveSlider" oninput="document.getElementById(\'savePctVal\').textContent=this.value+\'%\';updateDistPreview()" style="width:100%;margin-top:4px"></div>' +
+      '<input type="range" min="0" max="30" value="' + savePct + '" step="5" id="saveSlider" oninput="this.dataset.moved=1;document.getElementById(\'savePctVal\').textContent=this.value+\'%\';updateDistPreview()" style="width:100%;margin-top:4px"></div>' +
       '<div style="background:#fff;border-radius:8px;padding:10px;font-size:12px;color:var(--text2);margin-bottom:12px"><span style="color:var(--blue);font-weight:700">' + (L ? 'Personal restante:' : 'Personal remaining:') + ' <span id="personalPctShow">' + personalPct + '%</span></span></div>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">' +
         '<div><label style="font-size:11px;font-weight:600;color:var(--text3);display:block;margin-bottom:4px">' + (L ? 'Tu frecuencia de pago' : 'Your pay frequency') + '</label>' +
@@ -1194,12 +1218,13 @@ function updateDistPreview() {
 function saveDistConfig() {
   var h = FT.hogar();
   var pv = parseInt(document.getElementById('paySlider').value, 10), sv = parseInt(document.getElementById('saveSlider').value, 10);
-  h.payPctHogar = isFinite(pv) ? pv : 50;
-  h.saveHogarPct = isFinite(sv) ? sv : 10;
   h.myPayFreq = document.getElementById('myFreqSel').value;
   h.partPayFreq = document.getElementById('partFreqSel').value;
   FT.saveHogar(h);
-  FT.toast(es() ? '✅ Configuración guardada' : '✅ Config saved');
+  var moved = document.getElementById('paySlider').dataset.moved || document.getElementById('saveSlider').dataset.moved;
+  var r = moved ? FT.requestHogarPct(isFinite(pv) ? pv : 50, isFinite(sv) ? sv : 10) : 'same';
+  if (r === 'invalid') { FT.toast(es() ? '⚠️ El total debe ser menor a 100%' : '⚠️ Total must be less than 100%'); return; }
+  FT.toast(r === 'sent' ? (es() ? '📨 Enviado a tu pareja. Cambia cuando lo acepte' : '📨 Sent to your partner. It changes once accepted') : (es() ? '✅ Configuración guardada' : '✅ Config saved'));
   switchTab('distribucion');
 }
 function moverSobranteAMetas(monto) {
