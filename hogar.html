@@ -375,6 +375,7 @@ function renderDashboard(hogar) {
   var h =
     '<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button type="button" class="tap" id="hgAjustes" onclick="openHogarAjustes()" style="border:1px solid var(--hair);background:var(--white);border-radius:99px;padding:7px 13px;font:700 12px inherit;font-family:inherit;color:var(--text2);cursor:pointer">⚙️ ' + (L ? 'Ajustes' : 'Settings') + '</button></div>' +
     pctCardHtml(partnerName, calc) +
+    FT.servProposalCardsHTML() +
     unassignedCardsHtml(partnerName) +
     newAcctCardsHtml(partnerName) +
     changeCardsHtml(partnerName) +
@@ -501,7 +502,7 @@ function changeCardsHtml(partnerName) {
   var L = es(), out = '';
   FT.hogarNotices().forEach(function (nt) {
     var by = nt.by ? _escHg(nt.by) : partnerName, id = _safeId(nt.id);
-    if (/^pct/.test(nt.kind)) { out += '<div class="ft-card" style="background:var(--g-light)"><div style="font-size:13px;font-weight:800">⚖️ ' + FT.pctNoticeText(nt, by) + '</div><button class="ft-btn ft-btn-ghost tap" style="margin:8px 0 0" onclick="FT.markNoticeSeen(\'' + id + '\')">' + (L ? 'Entendido' : 'Got it') + '</button></div>'; return; }
+    if (/^(pct|serv)/.test(nt.kind)) { out += '<div class="ft-card" style="background:var(--g-light)"><div style="font-size:13px;font-weight:800">' + (/^pct/.test(nt.kind) ? '⚖️ ' : '🏠 ') + FT.hogarNoticeText(/^pct/.test(nt.kind) ? nt : Object.assign({}, nt, { name: _escHg(nt.name || '') }), by) + '</div><button class="ft-btn ft-btn-ghost tap" style="margin:8px 0 0" onclick="FT.markNoticeSeen(\'' + id + '\')">' + (L ? 'Entendido' : 'Got it') + '</button></div>'; return; }
     var title = nt.kind === 'acctfix' ? (L ? by + ' corrigió «' + _escHg(nt.acctName || '') + '»: ' + FT.money(nt.from, { cents: true }) + ' → ' + FT.money(nt.to, { cents: true }) : by + ' corrected "' + _escHg(nt.acctName || '') + '": ' + FT.money(nt.from, { cents: true }) + ' → ' + FT.money(nt.to, { cents: true }))
       : nt.kind === 'assign' ? (L ? by + ' asignó tu cheque' + (nt.fecha ? ' del ' + FT.date(nt.fecha) : '') : by + ' assigned your paycheck' + (nt.fecha ? ' of ' + FT.date(nt.fecha) : ''))
       : nt.kind === 'undo' ? (L ? by + ' deshizo un reparto del hogar' : by + ' undid a household split') : (L ? by + ' cambió tu regla de reparto' : by + ' changed your split rule');

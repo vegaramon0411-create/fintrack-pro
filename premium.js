@@ -1728,7 +1728,7 @@ FT.applyBackup = function (backup) {
  *  Único sobreviviente a propósito: K.lang (preferencia de idioma del
  *  dispositivo, no un dato financiero). K.hogar se trata aparte abajo. */
 FT.clearAllData = function () {
-  try { ['ft_autochq_first', 'ft_autochq_notice', 'ft_hogar_pct_out', 'ft_hogar_pct_in', 'ft_hogar_pct_prev', 'ft_hogar_edits_out', 'ft_hogar_ack_out'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
+  try { ['ft_autochq_first', 'ft_autochq_notice', 'ft_hogar_pct_out', 'ft_hogar_pct_in', 'ft_hogar_pct_prev', 'ft_hogar_serv_out', 'ft_hogar_serv_in', 'ft_hogar_edits_out', 'ft_hogar_ack_out'].forEach(function (k) { localStorage.removeItem(k); }); } catch (e) {}
   // CAUSA RAÍZ #6, la más profunda de todas: hasta ahora "Borrar todo" solo
   // limpiaba ESTE dispositivo -- pero FT.pushProfileToGAS() (que corre solo
   // en cada cambio) ya había subido deudas/metas/fondos a Sheets, keyed por
@@ -2390,6 +2390,162 @@ FT.pctNoticeText = function (nt, by) {
     : (L ? 'No se pudo enviar el cambio de %. Pide a tu pareja que abra y actualice la app.' : 'The % change could not be delivered. Ask your partner to open and update the app.');
 };
 
+/* ── Pagos de la casa: mi pareja puede proponer cambios ──
+   Cada servicio es de quien lo creo. La pareja no lo cambia directo: manda una propuesta (op 'serv') y
+   se aplica cuando el dueno la acepta. s.partnerEdit===false lo bloquea; s.remind===false apaga el aviso. */
+var K_SV_OUT = 'ft_hogar_serv_out', K_SV_IN = 'ft_hogar_serv_in';
+function _svClean(p) {
+  var o = {}; p = p || {};
+  function txt(v, n) { return String(v == null ? '' : v).replace(/[<>"]/g, '').trim().slice(0, n); }
+  if (p.name != null && txt(p.name, 60)) o.name = txt(p.name, 60);
+  if (p.cat != null && txt(p.cat, 40)) o.cat = txt(p.cat, 40);
+  var a = parseFloat(p.amount); if (isFinite(a) && a > 0 && a <= 1e9) o.amount = +a.toFixed(2);
+  if (typeof p.freq === 'string' && /^(weekly|biweekly|monthly|annual|custom:\d{1,3}:(days|weeks|months|years))$/.test(p.freq)) o.freq = p.freq;
+  if (typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date)) o.date = p.date;
+  if (typeof p.autopay === 'boolean') o.autopay = p.autopay;
+  if (typeof p.paused === 'boolean') o.paused = p.paused;
+  return Object.keys(o).length ? o : null;
+}
+function _svMine(id) { return FT.servicios().find(function (s) { return String(s.id) === String(id) && !s._fromPartner; }); }
+function _svId(v) { return String(v == null ? '' : v).replace(/[^\w-]/g, ''); }
+FT.servFromPartner = function (s) { return !!(s && s._fromPartner && FT.hogarConnected()); };
+FT.hogarServOut = function () { return FT.hogarConnected() ? (FT.get(K_SV_OUT, []) || []).filter(function (p) { return !p.cancelId; }) : []; };
+FT.hogarServIn = function () { return FT.hogarConnected() ? (FT.get(K_SV_IN, []) || []).filter(function (p) { return !!_svMine(p.servId); }) : []; };
+/** Propongo un cambio a un pago de mi pareja. Devuelve 'sent' | 'same' | 'locked'. */
+FT.proposeServEdit = function (s, changes) {
+  if (!FT.servFromPartner(s) || s.partnerEdit === false) return 'locked';
+  var out = FT.get(K_SV_OUT, []) || [];
+  var norm = function (k, v) { return (k === 'autopay' || k === 'paused') ? !!v : k === 'amount' ? (parseFloat(v) || 0) : String(v || ''); };
+  var clean = _svClean(changes) || {};
+  // Lo que no toque (aunque traiga & o comillas) no cuenta como cambio.
+  Object.keys(changes || {}).forEach(function (k) { if (norm(k, changes[k]) === norm(k, s[k])) clean[k] = norm(k, s[k]); });
+  var prev = out.filter(function (x) { return !x.cancelId && String(x.servId) === String(s.id); })[0];
+  var patch = Object.assign({}, prev && prev.patch), changed = false;
+  Object.keys(clean).forEach(function (k) {
+    var cur = norm(k, s[k]);
+    if (clean[k] !== cur) { if (patch[k] !== clean[k]) changed = true; patch[k] = clean[k]; }
+    else if (k in patch) { delete patch[k]; changed = true; }
+  });
+  if (!changed) return prev ? 'sent' : 'same';
+  if (prev) FT.cancelServEdit(s.id);
+  if (!Object.keys(patch).length) return 'same';
+  // baseDate = la fecha que yo veia; si al aceptar ya es otra (ese periodo se cobro), la nueva fecha no se aplica.
+  var e = { id: _pctId('sv'), op: 'serv', servId: s.id, patch: patch, baseDate: String(s.date || ''), by: FT.userName(), at: new Date().toISOString() };
+  out = FT.get(K_SV_OUT, []) || []; out.push({ id: e.id, servId: s.id, name: s.name, patch: patch, at: e.at });
+  FT.set(K_SV_OUT, out.slice(-20));
+  FT.queueHogarEdit(e);
+  return 'sent';
+};
+FT.cancelServEdit = function (servId) {
+  var out = FT.get(K_SV_OUT, []) || [], p = out.filter(function (x) { return !x.cancelId && String(x.servId) === String(servId); })[0];
+  if (!p) return;
+  p.cancelId = _pctId('sx');
+  FT.set(K_SV_OUT, out);
+  FT.queueHogarEdit({ id: p.cancelId, op: 'servcancel', cancels: p.id, by: FT.userName(), at: new Date().toISOString() });
+};
+/** Acepto o rechazo el cambio que mi pareja propuso a un pago mio. */
+FT.answerServEdit = function (id, accept) {
+  var list = FT.get(K_SV_IN, []) || [], p = list.filter(function (x) { return x.id === id; })[0];
+  if (!p) return false;
+  FT.set(K_SV_IN, list.filter(function (x) { return x.id !== id; }));
+  var status = 'rejected', reason = '';
+  if (accept) {
+    var all = FT.servicios(), s = all.filter(function (x) { return String(x.id) === String(p.servId) && !x._fromPartner; })[0];
+    var patch = _svClean(p.patch);
+    if (!s || !patch) { status = 'failed'; reason = 'gone'; }
+    else {
+      var today = FT.todayISO(), wasPaused = !!s.paused;
+      // Si ese periodo ya se cobro (la fecha cambio desde que se propuso) o la nueva ya paso, moverla cobraria dos veces.
+      if (patch.date && patch.date !== s.date && (patch.date < today || (p.baseDate && p.baseDate !== String(s.date || '')))) { delete patch.date; reason = 'nodate'; }
+      if (reason === 'nodate' && !Object.keys(patch).length) { status = 'rejected'; reason = 'datepassed'; }
+      else {
+      Object.assign(s, patch);
+      if (wasPaused && !s.paused && s.date && s.date < today) { // al reanudar no se cobran los periodos pausados
+        var q = s.date.split('-').map(Number), d = new Date(q[0], q[1] - 1, q[2]), n = 0;
+        while (FT.date(d, 'ISO') < today && n++ < 600) FT.advanceByFreq(d, s.freq);
+        s.date = FT.date(d, 'ISO');
+      }
+      FT.saveServicios(all); status = 'ok';
+      }
+    }
+  }
+  var ack = FT.hogarAckOut(); ack.push({ id: id, status: status, reason: reason, at: new Date().toISOString() });
+  FT.set('ft_hogar_ack_out', ack.slice(-80));
+  FT._changed();
+  try { FT.pushProfileToGAS(); } catch (e) {}
+  return reason || status;
+};
+FT.answerServUI = function (id, accept) {
+  var r = FT.answerServEdit(id, accept), L = FT.lang === 'es';
+  FT.toast(!r || r === 'gone' ? (L ? 'Ese pago ya no existe' : 'That payment no longer exists') : r === 'datepassed' ? (L ? 'Ese cobro ya pasó: la fecha queda como estaba' : 'That charge already happened: the date stays') : r === 'nodate' ? (L ? '✅ Aplicado, menos la fecha (ese cobro ya pasó)' : '✅ Applied, except the date (that charge already happened)') : accept ? (L ? '✅ Cambio aplicado' : '✅ Change applied') : (L ? 'Rechazado. Queda como estaba' : 'Declined. Nothing changed'));
+  if (typeof window.render === 'function') window.render();
+};
+/** Del lado de quien propuso: respuestas de la pareja. list = sus servicios de este sync. */
+FT.settleServEdits = function (list) {
+  var out = FT.get(K_SV_OUT, []) || []; if (!out.length) return 0;
+  var pp = FT.partnerProfile(), ack = (pp && pp.data && pp.data.hogarAck) || [];
+  var notices = FT.get('ft_hogar_notices', []) || [], keep = [], n = 0;
+  out.forEach(function (p) {
+    var a = ack.filter(function (x) { return x && x.id === p.id; }).pop();
+    if (p.cancelId) { // cancelada: solo aviso si ya la habian aceptado
+      if (a && a.status === 'ok') { notices.push({ id: 'n_' + p.id, at: new Date().toISOString(), seen: false, kind: 'servlate', name: p.name, by: FT.hogar().partnerName || '' }); n++; }
+      else if (ack.some(function (x) { return x && x.id === p.cancelId; })) n++;
+      else keep.push(p);
+      return;
+    }
+    var gone = Array.isArray(list) && !list.some(function (s) { return s && String(s.id) === String(p.servId); });
+    if ((!a || a.status === 'pending') && !gone) { keep.push(p); return; }
+    var st = a && a.status !== 'pending' ? a.status : 'failed';
+    notices.push({ id: 'n_' + p.id, at: new Date().toISOString(), seen: false, kind: st === 'ok' ? 'servok' : st === 'rejected' ? 'servno' : 'servfail', reason: gone && st === 'failed' ? 'gone' : String((a && a.reason) || ''), name: p.name, by: FT.hogar().partnerName || '' });
+    n++;
+  });
+  if (n) { FT.set(K_SV_OUT, keep); FT.set('ft_hogar_notices', notices.slice(-30)); FT._changed(); }
+  return n;
+};
+/** Texto de un aviso de respuesta: % del hogar o pago de la casa (sin escapar). */
+FT.hogarNoticeText = function (nt, by) {
+  if (/^pct/.test(nt.kind)) return FT.pctNoticeText(nt, by);
+  var L = FT.lang === 'es', x = L ? '«' + (nt.name || '') + '»' : '"' + (nt.name || '') + '"';
+  if (nt.kind === 'servlate') return by + (L ? ' ya había aceptado tu cambio en ' + x + ' antes de que lo cancelaras: se aplicó' : ' had already accepted your change to ' + x + ' before you cancelled: it was applied');
+  if (nt.kind === 'servok' && nt.reason === 'nodate') return by + (L ? ' aceptó tu cambio en ' + x + ', menos la fecha: ese cobro ya había pasado' : ' accepted your change to ' + x + ', except the date: that charge had already happened');
+  if (nt.kind === 'servno' && nt.reason === 'datepassed') return (L ? 'La fecha nueva de ' + x + ' llegó tarde: ese cobro ya había pasado' : 'The new date for ' + x + ' came too late: that charge had already happened');
+  if (nt.kind === 'servok') return by + (L ? ' aceptó tu cambio en ' + x : ' accepted your change to ' + x);
+  if (nt.kind === 'servno') return by + (L ? ' no aceptó tu cambio en ' + x + '. Queda como estaba' : ' declined your change to ' + x + '. It stays as it was');
+  return (L ? 'Tu cambio en ' + x + ' no se aplicó. ' : 'Your change to ' + x + ' was not applied. ') +
+    (nt.reason === 'locked' ? by + (L ? ' ya no permite editarlo' : ' no longer allows editing it')
+      : nt.reason === 'gone' ? (L ? 'Ese pago ya no existe' : 'That payment no longer exists')
+      : (L ? 'Pide a tu pareja que abra y actualice la app' : 'Ask your partner to open and update the app'));
+};
+/** Lineas "antes -> despues" de una propuesta (sin escapar). */
+FT.servDiffLines = function (s, patch) {
+  var L = FT.lang === 'es';
+  var freq = function (f) { return { weekly: L ? 'Semanal' : 'Weekly', biweekly: L ? 'Quincenal' : 'Biweekly', monthly: L ? 'Mensual' : 'Monthly', annual: L ? 'Anual' : 'Annual' }[f] || FT.customFreqLabel(f) || f; };
+  var f = {
+    name: [L ? 'Nombre' : 'Name', String], amount: [L ? 'Monto' : 'Amount', function (v) { return FT.money(parseFloat(v) || 0, { cents: true }); }],
+    freq: [L ? 'Cada cuándo' : 'How often', freq], date: [L ? 'Próximo cobro' : 'Next charge', function (v) { return v ? FT.date(v) : '—'; }],
+    cat: [L ? 'Categoría' : 'Category', String],
+    autopay: [L ? 'Cobro' : 'Charging', function (v) { return v ? (L ? 'Se cobra solo' : 'Auto-charged') : (L ? 'Lo pago yo' : 'Paid by hand'); }],
+    paused: [L ? 'Estado' : 'Status', function (v) { return v ? (L ? 'Pausado' : 'Paused') : (L ? 'Activo' : 'Active'); }]
+  };
+  return Object.keys(patch || {}).filter(function (k) { return f[k]; }).map(function (k) { return { label: f[k][0], from: f[k][1](s[k]), to: f[k][1](patch[k]) }; });
+};
+/** Tarjetas "tu pareja quiere cambiar un pago" (Hogar y Servicios). */
+FT.servProposalCardsHTML = function () {
+  var L = FT.lang === 'es';
+  return FT.hogarServIn().map(function (p) {
+    var s = _svMine(p.servId), id = _svId(p.id), by = _escH(p.by || (L ? 'Tu pareja' : 'Your partner'));
+    return '<div class="ft-card" data-serv-card="' + id + '" style="border-top:3px solid #E0A800;box-shadow:0 14px 30px -14px rgba(20,20,30,.24),inset 0 1px 0 #fff"><div style="font-size:14px;font-weight:800;margin-bottom:8px">🏠 ' + by + (L ? ' quiere cambiar «' : ' wants to change "') + _escH(s.name) + (L ? '»' : '"') + '</div>' +
+      FT.servDiffLines(s, p.patch).map(function (d) { return '<div style="display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:3px 0"><span style="color:var(--text3)">' + _escH(d.label) + '</span><span style="text-align:right">' + _escH(d.from) + ' → <b>' + _escH(d.to) + '</b></span></div>'; }).join('') +
+      '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="ft-btn ft-btn-primary tap" data-serv-ok="1" style="margin:0;flex:1" onclick="FT.answerServUI(\'' + id + '\',true)">' + (L ? 'Aceptar' : 'Accept') + '</button>' +
+      '<button type="button" class="ft-btn ft-btn-ghost tap" data-serv-no="1" style="margin:0;flex:1" onclick="FT.answerServUI(\'' + id + '\',false)">' + (L ? 'Rechazar' : 'Decline') + '</button></div></div>';
+  }).join('');
+};
+/** Pagos de la casa que vencen manana (con aviso activado). */
+FT.servDueTomorrow = function () {
+  var d = new Date(); d.setDate(d.getDate() + 1); var t = FT.date(d, 'ISO');
+  return FT.servicios().filter(function (s) { return s && !s.paused && s.remind !== false && s.date === t; });
+};
+
 /** Aplica UNA edición que mi pareja mandó sobre mis cuentas/cheques. Devuelve {status, reason, notice}. */
 FT._applyIncomingEdit = function (e) {
   try {
@@ -2419,6 +2575,23 @@ FT._applyIncomingEdit = function (e) {
         FT._applyHogarPct(old.pay, old.save); FT.set('ft_hogar_pct_prev', null);
         return { status: 'ok', notice: { kind: 'pctundo', by: e.by, total: old.pay + old.save } };
       }
+      return { status: 'ok' };
+    }
+    if (e.op === 'serv') {
+      var sPatch = _svClean(e.patch);
+      if (!sPatch) return { status: 'failed', reason: 'op' };
+      var sSince = Date.parse(FT.hogar().connectedAt || '');
+      if (sSince && Date.parse(e.at) < sSince - 600000) return { status: 'failed', reason: 'old' };
+      var mineS = _svMine(e.servId);
+      if (!mineS) return { status: 'failed', reason: 'gone' };
+      if (mineS.partnerEdit === false) return { status: 'failed', reason: 'locked' };
+      var inS = (FT.get(K_SV_IN, []) || []).filter(function (x) { return String(x.servId) !== String(e.servId); });
+      inS.push({ id: _svId(e.id), servId: mineS.id, patch: sPatch, baseDate: String(e.baseDate || ''), by: e.by, at: e.at });
+      FT.set(K_SV_IN, inS.slice(-20));
+      return { status: 'pending' };
+    }
+    if (e.op === 'servcancel') {
+      FT.set(K_SV_IN, (FT.get(K_SV_IN, []) || []).filter(function (x) { return x.id !== e.cancels; }));
       return { status: 'ok' };
     }
     if (e.op === 'rule') {
@@ -2484,7 +2657,7 @@ FT.undoNotice = function (id) {
 /** Mis ediciones enviadas con el estado que reporta mi pareja (pendiente/aplicada/fallida/deshecha). */
 FT.sentHogarEdits = function () {
   var pp = FT.partnerProfile(), ack = (pp && pp.data && pp.data.hogarAck) || [], cutoff = Date.now() - 7 * 86400000;
-  return FT.hogarEditsOut().filter(function (e) { return e.op !== 'undo' && e.op !== 'pct' && e.op !== 'pctcancel' && new Date(e.at).getTime() > cutoff; }).slice(-5).reverse().map(function (e) {
+  return FT.hogarEditsOut().filter(function (e) { return e.op !== 'undo' && e.op !== 'pct' && e.op !== 'pctcancel' && e.op !== 'serv' && e.op !== 'servcancel' && new Date(e.at).getTime() > cutoff; }).slice(-5).reverse().map(function (e) {
     var a = ack.filter(function (x) { return x.id === e.id; }).pop();
     return Object.assign({}, e, { status: a ? a.status : 'sent', reason: a ? a.reason : '' });
   });
@@ -4922,7 +5095,13 @@ FT.getNotifications = function () {
     FT.partnerUnassigned().forEach(function (u) { out.push({ icon: '💵', tone: 'amber', url: 'hogar.html', text: FT.money(u.monto, { cents: true }) + (es ? ' de tu pareja sin asignar a ninguna cuenta' : ' of your partner\'s money not assigned to any account') }); });
     FT.partnerNewJointAccounts().forEach(function (a) { out.push({ info: true, icon: '🏦', tone: 'blue', url: 'hogar.html', text: _escH(a.jointBy || (es ? 'Tu pareja' : 'Your partner')) + (es ? ' agregó la cuenta conjunta «' : ' added the joint account "') + _escH(a.name || '') + (es ? '»' : '"') }); });
     (function () { var pi = FT.hogarPctIn(); if (pi) out.push({ icon: '⚖️', tone: 'amber', url: 'hogar.html', text: _escH(pi.by || (es ? 'Tu pareja' : 'Your partner')) + (es ? ' propone ' : ' proposes ') + (pi.pay + pi.save) + (es ? '% de cada cheque al hogar. Falta tu respuesta' : '% of each paycheck to the household. Your answer is needed') }); })();
-    FT.hogarNotices().forEach(function (nt) { if (/^pct/.test(nt.kind)) { out.push({ info: true, icon: '⚖️', tone: 'blue', url: 'hogar.html', text: _escH(FT.pctNoticeText(nt, nt.by || (es ? 'Tu pareja' : 'Your partner'))) }); return; } out.push({ info: true, icon: '🏠', tone: 'blue', url: 'hogar.html', text: _escH(nt.by || (es ? 'Tu pareja' : 'Your partner')) + (nt.kind === 'acctfix' ? (es ? ' corrigió «' + _escH(nt.acctName || '') + '»' : ' corrected "' + _escH(nt.acctName || '') + '"') : nt.kind === 'assign' ? (es ? ' asignó un cheque del hogar' : ' assigned a household paycheck') : nt.kind === 'undo' ? (es ? ' deshizo un reparto del hogar' : ' undid a household split') : (es ? ' cambió una regla de reparto' : ' changed a split rule')) }); });
+    FT.hogarServIn().forEach(function (p) { var sv = _svMine(p.servId); out.push({ icon: '🏠', tone: 'amber', url: 'servicios.html', text: _escH(p.by || (es ? 'Tu pareja' : 'Your partner')) + (es ? ' quiere cambiar «' : ' wants to change "') + _escH(sv.name) + (es ? '». Falta tu respuesta' : '". Your answer is needed') }); });
+    FT.hogarNotices().forEach(function (nt) { if (/^(pct|serv)/.test(nt.kind)) { var isPct = /^pct/.test(nt.kind); out.push({ info: true, icon: isPct ? '⚖️' : '🏠', tone: 'blue', url: isPct ? 'hogar.html' : 'servicios.html', text: _escH(FT.hogarNoticeText(nt, nt.by || (es ? 'Tu pareja' : 'Your partner'))) }); return; } out.push({ info: true, icon: '🏠', tone: 'blue', url: 'hogar.html', text: _escH(nt.by || (es ? 'Tu pareja' : 'Your partner')) + (nt.kind === 'acctfix' ? (es ? ' corrigió «' + _escH(nt.acctName || '') + '»' : ' corrected "' + _escH(nt.acctName || '') + '"') : nt.kind === 'assign' ? (es ? ' asignó un cheque del hogar' : ' assigned a household paycheck') : nt.kind === 'undo' ? (es ? ' deshizo un reparto del hogar' : ' undid a household split') : (es ? ' cambió una regla de reparto' : ' changed a split rule')) }); });
+  } catch (e) {}
+
+  // 6 · Pagos de la casa que vencen mañana
+  try {
+    FT.servDueTomorrow().forEach(function (s) { out.push({ info: true, daily: true, icon: '⏰', tone: 'amber', url: 'servicios.html', text: (es ? 'Mañana vence: ' : 'Due tomorrow: ') + _escH(s.name) + ' · ' + FT.money(s.amount) + (s.hogar === true ? (es ? ' · se paga del hogar' : ' · paid from the household') : '') }); });
   } catch (e) {}
 
   // Bloque 3: cada aviso es de "accion" (algo por resolver) o "para que sepas" (info); y trae una clave estable para marcarlo leido.
@@ -5222,6 +5401,7 @@ FT.syncPartner = function () {
       FT.set(K.profileB, pp);
       // Cambios que mi pareja hizo a lo MÍO del hogar (asignar un cheque, una regla...): se aplican aquí.
       try { FT.settleHogarPct(); } catch (e) {}   // primero la respuesta a lo que yo propuse
+      try { FT.settleServEdits(nd.servicios); } catch (e) {}
       try { FT.processIncomingEdits(merged.hogarEdits); } catch (e) {}
 
       if (nd.fondos) { try { FT.saveHogarFondos(_mergeFondosInto(FT.hogarFondos(), nd.fondos), { noStamp: true }); } catch (e) {} }   // lo que llega de mi pareja conserva SU sello
@@ -6902,7 +7082,7 @@ FT.recurringItemsScreen = function (opts) {
     }
     return amt;
   }
-  function freqLbl(f) { var L = es(); return { monthly: L ? 'Mensual' : 'Monthly', annual: L ? 'Anual' : 'Annual', weekly: L ? 'Semanal' : 'Weekly' }[f] || FT.customFreqLabel(f) || f; }
+  function freqLbl(f) { var L = es(); return { monthly: L ? 'Mensual' : 'Monthly', annual: L ? 'Anual' : 'Annual', weekly: L ? 'Semanal' : 'Weekly', biweekly: L ? 'Quincenal' : 'Biweekly' }[f] || FT.customFreqLabel(f) || f; }
   // 15-oct-2026: el filtro de abajo pegaba una 's'/'es' a lo bruto sobre
   // freqLbl() para pluralizar -- producía "Monthlys"/"Annuales", que no son
   // palabras reales en ningún idioma (y en español real "Mensual"+'s' da
@@ -6989,7 +7169,7 @@ FT.recurringItemsScreen = function (opts) {
       dups.map(function (g) {
         return '<div style="background:var(--sunk);border-radius:10px;padding:8px 10px;margin-bottom:8px">' +
           '<div style="font-size:11.5px;font-weight:700;margin-bottom:6px">' + g[0].name + ' · ' + FT.money(parseFloat(g[0].amount) || 0) + ' × ' + g.length + '</div>' +
-          g.map(function (s) { return '<div style="display:flex;align-items:center;justify-content:space-between;padding:3px 0"><span style="font-size:10.5px;color:var(--text3)">' + freqLbl(s.freq) + ' · ' + FT.date(s.date) + (s.paused ? ' · ' + (L ? 'pausada' : 'paused') : '') + '</span><button type="button" class="tap" data-deldup="' + s.id + '" style="background:var(--red-dim);color:var(--red);border:none;border-radius:8px;padding:5px 9px;font-size:10.5px;font-weight:700;cursor:pointer;font-family:inherit">🗑️ ' + (L ? 'Borrar esta' : 'Delete this') + '</button></div>'; }).join('') +
+          g.map(function (s) { return '<div style="display:flex;align-items:center;justify-content:space-between;padding:3px 0"><span style="font-size:10.5px;color:var(--text3)">' + freqLbl(s.freq) + ' · ' + FT.date(s.date) + (s.paused ? ' · ' + (L ? 'pausada' : 'paused') : '') + '</span>' + (!isSub && FT.servFromPartner(s) ? '' : '<button type="button" class="tap" data-deldup="' + s.id + '" style="background:var(--red-dim);color:var(--red);border:none;border-radius:8px;padding:5px 9px;font-size:10.5px;font-weight:700;cursor:pointer;font-family:inherit">🗑️ ' + (L ? 'Borrar esta' : 'Delete this') + '</button>') + '</div>'; }).join('') +
         '</div>';
       }).join('') +
       '<div style="font-size:10.5px;color:var(--text3)">' + (L ? 'Deja solo una copia de cada una -- los cargos ya cobrados no se borran solos, revísalos en Historial.' : "Keep only one copy of each -- charges already billed don't delete themselves, check History.") + '</div>' +
@@ -7006,7 +7186,9 @@ FT.recurringItemsScreen = function (opts) {
     var upcoming = active.map(function (s) { return { s: s, next: nextBillingDate(s) }; }).filter(function (x) { return x.next; })
       .sort(function (a, b) { return a.next - b.next; }).slice(0, 5);
 
-    var h = duplicateWarningHTML() + '<div class="ft-card"><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">' +
+    var h = (isSub ? '' : FT.servProposalCardsHTML() + FT.hogarNotices().filter(function (n) { return /^serv/.test(n.kind); }).map(function (n) {
+      return '<div class="ft-card" style="background:var(--g-light)"><div style="font-size:13px;font-weight:800">🏠 ' + _escH(FT.hogarNoticeText(n, n.by || partnerName())) + '</div><button type="button" class="ft-btn ft-btn-ghost tap" style="margin:8px 0 0" onclick="FT.markNoticeSeen(\'' + _svId(n.id) + '\')">' + (L ? 'Entendido' : 'Got it') + '</button></div>';
+    }).join('')) + duplicateWarningHTML() + '<div class="ft-card"><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">' +
       '<div style="text-align:center"><div class="ft-num" style="font-size:21px;color:' + pastelTx + '">' + FT.money(total) + '</div><div style="font-size:11px;color:var(--text3)">' + (L ? 'al mes' : 'per month') + '</div></div>' +
       '<div style="text-align:center"><div class="ft-num" style="font-size:21px;color:var(--red)">' + FT.money(total * 12) + '</div><div style="font-size:11px;color:var(--text3)">' + (L ? 'al año' : 'per year') + '</div></div></div></div>';
 
@@ -7024,7 +7206,7 @@ FT.recurringItemsScreen = function (opts) {
         }).join('') + '</div>';
     }
 
-    h += '<div class="ft-chip-row" style="display:flex;gap:6px;overflow-x:auto;margin-bottom:12px">' +
+    h += '<div class="ft-chip-row" style="display:flex;gap:6px;overflow-x:auto;margin-top:22px;padding-bottom:2px">' +
       ['all', 'monthly', 'annual'].map(function (f) {
         var lbl = f === 'all' ? (L ? 'Todas' : 'All') : freqLblPlural(f);
         return '<button class="ft-chip tap' + (filterMode === f ? ' on' : '') + '" data-f="' + f + '" style="flex-shrink:0;background:' + (filterMode === f ? 'var(--ink)' : 'var(--sunk)') + ';border:1.5px solid ' + (filterMode === f ? 'var(--ink)' : 'var(--hair)') + ';color:' + (filterMode === f ? '#fff' : 'var(--text2)') + ';border-radius:99px;padding:6px 13px;font-size:12px;font-weight:700;font-family:inherit;cursor:pointer">' + lbl + '</button>';
@@ -7037,14 +7219,14 @@ FT.recurringItemsScreen = function (opts) {
       h += filtered.map(function (s) {
         return '<div class="tap" data-open="' + s.id + '" style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--hair);cursor:pointer;' + (s.paused ? 'opacity:.55' : '') + '">' +
           '<div class="ft-tx-ico ' + pastel + '" style="width:42px;height:42px;font-size:19px;display:grid;place-items:center;border-radius:13px;flex-shrink:0">' + icon + '</div>' +
-          '<div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:800">' + s.name + (s.paused ? ' <span style="font-size:9px;background:var(--chip);color:var(--text3);padding:2px 7px;border-radius:20px;font-weight:800">' + (L ? 'PAUSADA' : 'PAUSED') + '</span>' : '') + (s.autopay ? ' <span style="font-size:9px;background:var(--g-light);color:var(--g-dark);padding:2px 7px;border-radius:20px;font-weight:800">' + (L ? '🔁 AUTOPAY' : '🔁 AUTOPAY') + '</span>' : ' <span style="font-size:9px;background:var(--amber-bg,#FBF0DD);color:var(--amber,#8A5A12);padding:2px 7px;border-radius:20px;font-weight:800">' + (L ? '✋ MANUAL' : '✋ MANUAL') + '</span>') + '</div>' +
+          '<div style="flex:1;min-width:0"><div style="font-size:13.5px;font-weight:800">' + s.name + (s.paused ? ' <span style="font-size:9px;background:var(--chip);color:var(--text3);padding:2px 7px;border-radius:20px;font-weight:800">' + (L ? 'PAUSADA' : 'PAUSED') + '</span>' : '') + (!isSub && FT.hogarServOut().some(function (p) { return String(p.servId) === String(s.id); }) ? ' <span style="font-size:9px;background:#FBF0DD;color:#8A5A12;padding:2px 7px;border-radius:20px;font-weight:800">⏳ ' + (L ? 'POR APROBAR' : 'PENDING') + '</span>' : '') + (s.autopay ? ' <span style="font-size:9px;background:var(--g-light);color:var(--g-dark);padding:2px 7px;border-radius:20px;font-weight:800">' + (L ? '🔁 AUTOPAY' : '🔁 AUTOPAY') + '</span>' : ' <span style="font-size:9px;background:var(--amber-bg,#FBF0DD);color:var(--amber,#8A5A12);padding:2px 7px;border-radius:20px;font-weight:800">' + (L ? '✋ MANUAL' : '✋ MANUAL') + '</span>') + '</div>' +
           '<div style="font-size:11px;color:var(--text3)">' + freqLbl(s.freq) + ' · ' + (s.cat || '') + ' · ' + FT.date(s.date) + '</div></div>' +
           '<div style="font-size:14px;font-weight:800;color:' + pastelTx + '">' + FT.money(parseFloat(s.amount) || 0) + '</div></div>';
       }).join('');
     }
     h += '</div>';
 
-    h += '<div class="tap" data-go="recurrentes.html" style="font-size:12px;font-weight:700;color:var(--blue);text-align:center;padding:6px 0 4px">♻️ ' + (L ? 'Ver todos tus recurrentes' : 'See all your recurring items') + ' →</div>';
+    h += '<div class="tap" data-go="recurrentes.html" style="font-size:12px;font-weight:700;color:var(--blue);text-align:center;margin-top:16px;padding:6px 0 4px">♻️ ' + (L ? 'Ver todos tus recurrentes' : 'See all your recurring items') + ' →</div>';
 
     mount.innerHTML = h;
     mount.querySelectorAll('[data-f]').forEach(function (b) { b.onclick = function () { filterMode = b.getAttribute('data-f'); render(); }; });
@@ -7077,6 +7259,16 @@ FT.recurringItemsScreen = function (opts) {
       return '<button type="button" data-' + attr + '="' + it[0] + '" class="tap' + (on ? ' on' : '') + '" style="padding:10px 6px;border-radius:10px;border:1.5px solid ' + (on ? 'var(--g-main)' : 'var(--hair)') + ';background:' + (on ? 'var(--g-light)' : 'var(--sunk)') + ';color:' + (on ? 'var(--g-dark)' : 'var(--text2)') + ';font-family:inherit;font-size:12px;font-weight:800;cursor:pointer">' + it[1] + '</button>';
     }).join('') + '</div>';
   }
+  function partnerName() { return FT.hogar().partnerName || (es() ? 'tu pareja' : 'your partner'); }
+  // Solo servicios: aviso del dia antes y (con hogar conectado) si la pareja puede proponer cambios.
+  function shareFields(s) {
+    if (isSub) return '';
+    var L = es();
+    if (FT.servFromPartner(s)) return '<p style="font-size:12px;color:var(--text3);margin:0 0 10px">' + (L ? 'Este pago lo creó ' : 'This payment was created by ') + _escH(partnerName()) + (L ? '. Tu cambio se aplica cuando lo apruebe.' : '. Your change applies once approved.') + '</p>';
+    function chk(id, on, label) { return '<label style="display:flex;align-items:center;gap:9px;cursor:pointer;background:var(--sunk);border-radius:10px;padding:10px 12px;margin-bottom:8px"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + ' style="width:18px;height:18px;flex-shrink:0"><span style="font-size:12.5px;font-weight:700">' + label + '</span></label>'; }
+    return '<div id="siShareWrap">' + (FT.hogarConnected() ? chk('siPEdit', !s || s.partnerEdit !== false, L ? 'Mi pareja puede editarlo (yo apruebo el cambio)' : 'My partner can edit it (I approve the change)') : '') +
+      chk('siRemind', !s || s.remind !== false, L ? 'Avisar el día antes' : 'Remind me the day before') + '</div>';
+  }
   function formFields(s) {
     var L = es(), isNew = !s;
     return '<div class="ft-field"><label>' + (L ? 'Nombre' : 'Name') + '</label><input id="siName" value="' + (s ? String(s.name || '').replace(/"/g, '&quot;') : '') + '" placeholder="' + (isSub ? 'Netflix, Spotify...' : (L ? 'Luz, Agua, Internet...' : 'Power, Water, Internet...')) + '"></div>' +
@@ -7086,7 +7278,7 @@ FT.recurringItemsScreen = function (opts) {
       // basura que se cobra cada 4 meses" -- no entra en mensual/anual/
       // semanal). Marcado "selected" si ya es custom al editar.
       '<div class="ft-field" id="siRepWrap"><label>' + (L ? '¿Cada cuándo se cobra?' : 'How often is it charged?') + '</label><select id="siFreq">' +
-        ['monthly', 'annual', 'weekly'].map(function (f) { return '<option value="' + f + '" ' + (s && s.freq === f ? 'selected' : '') + '>' + freqLbl(f) + '</option>'; }).join('') +
+        ['monthly', 'annual', 'weekly'].concat(s && s.freq === 'biweekly' ? ['biweekly'] : []).map(function (f) { return '<option value="' + f + '" ' + (s && s.freq === f ? 'selected' : '') + '>' + freqLbl(f) + '</option>'; }).join('') +
         '<option value="custom"' + (s && typeof s.freq === 'string' && s.freq.indexOf('custom:') === 0 ? ' selected' : '') + '>' + (L ? 'Personalizado (cada X días, semanas, meses…)' : 'Custom (every X days, weeks, months…)') + '</option></select>' +
         FT.customFreqSubFormHTML('si', s && s.freq) + '</div>' +
       '<div class="ft-field"><label id="siDateLbl">' + (L ? 'Próxima fecha de cobro' : 'Next billing date') + '</label><input id="siDate" type="date" value="' + (s ? s.date : FT.todayISO()) + '"></div>' +
@@ -7099,6 +7291,7 @@ FT.recurringItemsScreen = function (opts) {
       // Autopay (15-oct-2026): NO tiene relación con "recurrente" de la app
       // (si ESTA app genera el cargo) -- es si quien de verdad cobra (tu banco,
       // Netflix, etc.) lo hace solo, fuera de la app.
+      shareFields(s) +
       '<div class="ft-field" id="siApWrap"><label>' + (L ? '¿Quién lo cobra?' : 'Who charges it?') + '</label>' +
         segBtns('ap', [['0', '✋ ' + (L ? 'Yo lo pago' : 'I pay it')], ['1', '🔁 ' + (L ? 'Se cobra solo' : 'Auto-charged')]], s && s.autopay ? '1' : '0') +
         '<p id="siApNote" style="font-size:10.5px;color:var(--text3);margin:6px 0 0"></p></div>';
@@ -7108,7 +7301,9 @@ FT.recurringItemsScreen = function (opts) {
     var L = es(), s = id ? list().find(function (x) { return String(x.id) === String(id); }) : null;
     FT.modal({
       title: s ? (L ? 'Editar' : 'Edit') : (isSub ? (L ? 'Nueva suscripción' : 'New subscription') : (L ? 'Nuevo servicio' : 'New service')),
-      html: formFields(s),
+      // Si ya propuse un cambio, el formulario arranca con lo propuesto (guardar sin tocar no lo borra).
+      html: formFields(!isSub && FT.servFromPartner(s) ? Object.assign({}, s, (FT.hogarServOut().filter(function (p) { return String(p.servId) === String(s.id); })[0] || {}).patch) : s),
+      saveLabel: FT.servFromPartner(s) && !isSub ? (L ? 'Enviar para aprobar' : 'Send for approval') : undefined,
       onOpen: function (body) {
         var cf = FT.wireCustomFreqSubForm(body, 'si');
         var sel = body.querySelector('#siFreq');
@@ -7123,6 +7318,7 @@ FT.recurringItemsScreen = function (opts) {
           var once = st === 'once';
           body.querySelector('#siRepWrap').style.display = once ? 'none' : '';
           body.querySelector('#siApWrap').style.display = once ? 'none' : '';
+          var sw = body.querySelector('#siShareWrap'); if (sw) sw.style.display = once ? 'none' : '';
           cf.show(!once && sel.value === 'custom');
           body.querySelector('#siDateLbl').textContent = once ? (L ? 'Fecha del pago' : 'Payment date') : (L ? 'Próxima fecha de cobro' : 'Next billing date');
           body.querySelector('#siApNote').textContent = ap === '1'
@@ -7163,16 +7359,30 @@ FT.recurringItemsScreen = function (opts) {
         if (freq === 'custom') freq = FT.wireCustomFreqSubForm(body, 'si').getFreq();
         var autopay = sv.ap === '1';
 
+        if (!isSub && FT.servFromPartner(s)) {
+          var r = FT.proposeServEdit(s, { name: name, amount: amount, freq: freq, date: date, cat: cat, autopay: autopay });
+          FT.toast(r === 'sent' ? (L ? '📨 Enviado. Se aplica cuando lo apruebe' : '📨 Sent. Applies once approved') : r === 'locked' ? (L ? 'No tienes permiso para editarlo' : 'You cannot edit it') : (L ? 'Sin cambios' : 'No changes'));
+          render();
+          FT.closeTop();
+          return true;
+        }
+        var share = {}, pe = body.querySelector('#siPEdit'), rm = body.querySelector('#siRemind');
+        if (pe) share.partnerEdit = !!pe.checked;
+        if (rm) share.remind = !!rm.checked;
+        // Si le quito el permiso, lo que tenia pendiente se le contesta como rechazado.
+        if (s && share.partnerEdit === false) FT.hogarServIn().forEach(function (p) { if (String(p.servId) === String(s.id)) FT.answerServEdit(p.id, false); });
+
         function doSave() {
           var l = list();
           if (s) {
             var i = l.findIndex(function (x) { return String(x.id) === String(id); });
             l[i] = isSub ? Object.assign({}, l[i], { name: name, amount: amount, freq: freq, date: date, cat: cat, autopay: autopay })
-                         : Object.assign({}, l[i], { name: name, amount: amount, freq: freq, date: date, cat: cat, autopay: autopay, hogar: true });
+                         : Object.assign({}, l[i], { name: name, amount: amount, freq: freq, date: date, cat: cat, autopay: autopay, hogar: true }, share);
           } else {
             l.push(isSub
               ? { id: idPrefix + Date.now(), name: name, amount: amount, freq: freq, date: date, cat: cat, autopay: autopay, paused: false }
               : { id: idPrefix + Date.now(), name: name, amount: amount, freq: freq, date: date, cat: cat, autopay: autopay, paused: false, hogar: true, createdBy: FT.userName() });
+            Object.assign(l[l.length - 1], share);
           }
           saveList(l);
           FT.toast(L ? '✅ Guardado' : '✅ Saved');
@@ -7210,6 +7420,17 @@ FT.recurringItemsScreen = function (opts) {
     var L = es(), s = list().find(function (x) { return String(x.id) === String(id); });
     if (!s) return;
     var next = nextBillingDate(s);
+    var theirs = !isSub && FT.servFromPartner(s), locked = theirs && s.partnerEdit === false;
+    var waiting = theirs ? FT.hogarServOut().filter(function (p) { return String(p.servId) === String(s.id); })[0] : null;
+    var actions = [
+      { label: '✏️ ' + (L ? 'Editar' : 'Edit'), onClick: function () { openForm(id); } },
+      { label: s.paused ? '▶️ ' + (L ? 'Reanudar' : 'Resume') : '⏸️ ' + (L ? 'Pausar' : 'Pause'), onClick: function () {
+        if (theirs) { FT.proposeServEdit(s, { paused: !s.paused }); FT.toast(L ? '📨 Enviado. Se aplica cuando lo apruebe' : '📨 Sent. Applies once approved'); render(); return; }
+        var l = list(); var i = l.findIndex(function (x) { return String(x.id) === String(id); }); l[i].paused = !l[i].paused; saveList(l); FT.toast(l[i].paused ? (L ? '⏸️ Pausada' : '⏸️ Paused') : (L ? '▶️ Reanudada' : '▶️ Resumed')); render(); } }
+    ];
+    if (!theirs) actions.push({ label: '🗑️ ' + (L ? 'Eliminar' : 'Delete'), onClick: function () { FT.confirm(L ? '¿Eliminar?' : 'Delete?').then(function (ok) { if (ok) { saveList(list().filter(function (x) { return String(x.id) !== String(id); })); FT.toast(L ? '🗑️ Eliminado' : '🗑️ Deleted'); render(); } }); } });
+    if (locked) actions = [];
+    if (waiting) actions.push({ label: L ? 'Cancelar mi cambio pendiente' : 'Cancel my pending change', onClick: function () { FT.cancelServEdit(s.id); FT.toast(L ? 'Cancelado' : 'Cancelled'); render(); } });
     FT.sheet({
       title: s.name,
       html: '<div style="text-align:center;margin-bottom:16px">' +
@@ -7219,18 +7440,18 @@ FT.recurringItemsScreen = function (opts) {
         '<div class="ft-row"><span class="k">' + (L ? 'Frecuencia' : 'Frequency') + '</span><span class="v">' + freqLbl(s.freq) + '</span></div>' +
         '<div class="ft-row"><span class="k">' + (L ? 'Categoría' : 'Category') + '</span><span class="v">' + (s.cat || '—') + '</span></div>' +
         '<div class="ft-row"><span class="k">' + (L ? 'Equivalente mensual' : 'Monthly equivalent') + '</span><span class="v">' + FT.money(toMonthly(s)) + '</span></div>' +
-        (next && !s.paused ? '<div class="ft-row"><span class="k">' + (L ? 'Próximo cobro' : 'Next charge') + '</span><span class="v">' + FT.date(next) + '</span></div>' : ''),
-      actions: [
-        { label: '✏️ ' + (L ? 'Editar' : 'Edit'), onClick: function () { openForm(id); } },
-        { label: s.paused ? '▶️ ' + (L ? 'Reanudar' : 'Resume') : '⏸️ ' + (L ? 'Pausar' : 'Pause'), onClick: function () { var l = list(); var i = l.findIndex(function (x) { return String(x.id) === String(id); }); l[i].paused = !l[i].paused; saveList(l); FT.toast(l[i].paused ? (L ? '⏸️ Pausada' : '⏸️ Paused') : (L ? '▶️ Reanudada' : '▶️ Resumed')); render(); } },
-        { label: '🗑️ ' + (L ? 'Eliminar' : 'Delete'), onClick: function () { FT.confirm(L ? '¿Eliminar?' : 'Delete?').then(function (ok) { if (ok) { saveList(list().filter(function (x) { return String(x.id) !== String(id); })); FT.toast(L ? '🗑️ Eliminado' : '🗑️ Deleted'); render(); } }); } }
-      ]
+        (next && !s.paused ? '<div class="ft-row"><span class="k">' + (L ? 'Próximo cobro' : 'Next charge') + '</span><span class="v">' + FT.date(next) + '</span></div>' : '') +
+        (waiting ? '<p data-serv-wait="1" style="font-size:12px;background:#FBF0DD;color:#8A5A12;border-radius:10px;padding:9px 11px;margin:10px 0 0">⏳ ' + (L ? 'Esperando que ' : 'Waiting for ') + _escH(partnerName()) + (L ? ' apruebe: ' : ' to approve: ') + FT.servDiffLines(s, waiting.patch).map(function (d) { return _escH(d.label) + ' ' + _escH(d.to); }).join(', ') + '</p>' : '') +
+        (locked ? '<p style="font-size:12px;color:var(--text3);margin:10px 0 0">' + (L ? 'Solo ' : 'Only ') + _escH(partnerName()) + (L ? ' puede cambiarlo.' : ' can change it.') + '</p>' : ''),
+      actions: actions
     });
   }
 
   document.addEventListener('ft:datachanged', render);
   document.addEventListener('ft:langchange', render);
   render();
+  var open = !isSub && FT.getRaw('ft_open_serv');
+  if (open) { FT.del('ft_open_serv'); openDetail(open); }
   return { render: render, openForm: openForm };
 };
 
@@ -7425,7 +7646,7 @@ FT.hogarLocalLeave = function () {
   var hogar = FT.hogar();
   if (hogar.partnerEmail) FT.del('profile_' + hogar.partnerEmail.replace(/[^a-z0-9]/gi, '_'));
   FT.del(K.profileB);
-  ['ft_hogar_pct_out', 'ft_hogar_pct_in', 'ft_hogar_pct_prev', 'ft_hogar_edits_out', 'ft_hogar_ack_out'].forEach(function (k) { FT.del(k); });
+  ['ft_hogar_pct_out', 'ft_hogar_pct_in', 'ft_hogar_pct_prev', 'ft_hogar_serv_out', 'ft_hogar_serv_in', 'ft_hogar_edits_out', 'ft_hogar_ack_out'].forEach(function (k) { FT.del(k); });
   FT.saveHogar({ connected: false, pendingInvite: false, manuallyLeft: true });
 };
 FT.hogarBackupDownload = function (id) {
