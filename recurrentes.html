@@ -114,6 +114,10 @@ function render() {
 function openManage(uid) {
   var L = es(), items = FT.recurAllList(), i = items.find(function (x) { return x.uid === uid; });
   if (!i) return;
+  // Un pago de mi pareja no se cambia desde aqui: su pantalla manda la propuesta para que lo apruebe.
+  if (uid.indexOf('servicios:') === 0 && FT.servicios().some(function (s) { return 'servicios:' + s.id === uid && FT.servFromPartner(s); })) {
+    FT.setRaw('ft_open_serv', uid.slice(10)); FT.go('servicios.html'); return;
+  }
   var deleteWarn = i.kind === 'debt'
     ? (L ? 'Se cancela el abono automático. La deuda sigue existiendo, solo dejas de pagarla sola.' : 'This cancels the automatic payment. The debt itself is not deleted.')
     : i.kind === 'metapersonal'
