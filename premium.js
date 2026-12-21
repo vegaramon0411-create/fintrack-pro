@@ -7120,27 +7120,26 @@ FT.recurringItemsScreen = function (opts) {
 
   var filterMode = 'all';
 
+  // Barras redondeadas como las del Inicio. Un mes sin datos queda como hueco punteado, sin cifra inventada.
   function trendChartHTML(trend) {
-    var L = es(), W = 800, H = 150, padL = 16, padR = 16, padT = 14, padB = 26;
-    var vals = trend.map(function (t) { return t.value; }).filter(function (v) { return v != null; });
-    var maxVal = Math.max(1, vals.reduce(function (a, b) { return Math.max(a, b); }, 0));
-    var stepX = (W - padL - padR) / (trend.length - 1 || 1);
-    function scaleY(v) { return H - padB - (v / maxVal) * (H - padT - padB); }
-    var pts = trend.map(function (t, i) { return t.value != null ? { x: padL + i * stepX, y: scaleY(t.value) } : null; });
-    var path = '';
-    pts.forEach(function (p) { if (p) path += (path === '' ? 'M' : 'L') + p.x.toFixed(1) + ',' + p.y.toFixed(1) + ' '; });
-    var dots = pts.map(function (p) { return p ? '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="4" fill="var(--g-main)"/>' : ''; }).join('');
-    var labels = trend.map(function (t, i) { return '<text x="' + (padL + i * stepX).toFixed(1) + '" y="' + (H - 6) + '" font-size="12" fill="#A0A3AF" text-anchor="middle">' + t.label + '</text>'; }).join('');
-    var known = trend.filter(function (t) { return t.value != null; });
-    var msg = known.length > 1
-      ? (known[known.length - 1].value > known[known.length - 2].value
-          ? (L ? '⚠️ Tu gasto subió vs el mes pasado' : '⚠️ Your spending went up vs last month')
-          : (L ? '✅ Tu gasto bajó o se mantuvo' : '✅ Your spending went down or stayed the same'))
-      : (L ? 'Vamos guardando el histórico mes a mes' : "We're building your monthly history");
-    return '<div class="ft-card"><div style="font-size:13px;font-weight:800;margin-bottom:8px">📈 ' + (L ? 'Tendencia (6 meses)' : 'Trend (6 months)') + '</div>' +
-      '<svg style="width:100%;max-height:150px;display:block" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet">' +
-      (path ? '<path d="' + path + '" fill="none" stroke="var(--g-main)" stroke-width="3"/>' : '') + dots + labels + '</svg>' +
-      '<div style="font-size:11px;color:var(--text3);margin-top:4px">' + msg + '</div></div>';
+    var L = es(), H = 105, n = trend.length;
+    var max = Math.max(1, trend.reduce(function (m, t) { return Math.max(m, t.value || 0); }, 0));
+    var bars = trend.map(function (t, i) {
+      var has = t.value != null, now = i === n - 1;
+      return '<div data-bar="' + (has ? '1' : '0') + '" style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;height:100%">' +
+        (has ? '<b style="font-size:10px;white-space:nowrap">' + FT.money(Math.round(t.value)).replace(/[.,]00$/, '') + '</b>' : '') +
+        '<div style="width:100%;border-radius:12px;box-sizing:border-box;height:' + (has ? Math.max(6, Math.round(t.value / max * H)) + 'px;background:' + (now ? 'var(--g-main)' : 'var(--g-light)') : '26px;border:1.5px dashed var(--hair2)') + '"></div>' +
+        '<span style="font-size:10.5px;color:' + (now ? 'var(--ink)' : 'var(--text3)') + ';font-weight:' + (now ? 800 : 600) + '">' + t.label + '</span></div>';
+    }).join('');
+    var last = trend[n - 1], prev = trend[n - 2], msg;
+    if (last && prev && last.value != null && prev.value != null) {
+      var diff = Math.round((last.value - prev.value) * 100) / 100;
+      msg = !diff ? (L ? 'Igual que el mes pasado' : 'Same as last month')
+        : (L ? 'Este mes ' + FT.money(Math.abs(diff)) + (diff > 0 ? ' más' : ' menos') + ' que el mes pasado' : FT.money(Math.abs(diff)) + (diff > 0 ? ' more' : ' less') + ' than last month');
+    } else msg = L ? 'Vamos guardando el histórico mes a mes' : "We're building your monthly history";
+    return '<div class="ft-card" data-trend="1"><div style="font-size:13px;font-weight:800;margin-bottom:14px">' + (L ? 'Tendencia (6 meses)' : 'Trend (6 months)') + '</div>' +
+      '<div style="display:flex;align-items:stretch;gap:8px;height:150px">' + bars + '</div>' +
+      '<div style="font-size:11px;color:var(--text3);margin-top:10px">' + msg + '</div></div>';
   }
 
     /** Herramienta de limpieza de duplicados (pedida explícita en el reporte
