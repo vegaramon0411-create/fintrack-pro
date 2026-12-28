@@ -12,6 +12,9 @@
 <meta name="apple-mobile-web-app-title" content="FinTrack">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-startup-image" media="(device-width:430px) and (device-height:932px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width:402px) and (device-height:874px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width:420px) and (device-height:912px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1260x2736.png">
+<link rel="apple-touch-startup-image" media="(device-width:440px) and (device-height:956px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1320x2868.png">
 <link rel="apple-touch-startup-image" media="(device-width:393px) and (device-height:852px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1179x2556.png">
 <link rel="apple-touch-startup-image" media="(device-width:428px) and (device-height:926px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1284x2778.png">
 <link rel="apple-touch-startup-image" media="(device-width:390px) and (device-height:844px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1170x2532.png">
@@ -33,6 +36,7 @@
 
   .lg-logo{display:flex;flex-direction:column;align-items:center;gap:12px;margin:20px 0 26px;}
   .lg-logo .m{width:56px;height:56px;border-radius:17px;background:linear-gradient(135deg,var(--g-dark),var(--g-main));display:grid;place-items:center;font-size:27px;box-shadow:0 14px 30px -12px rgba(15,81,50,.6);}
+  .lg-logo .m img{width:100%;height:100%;display:block;}
   .lg-logo h2{font-family:var(--round-font);font-weight:900;font-size:22px;letter-spacing:-.8px;}
   .lg-logo p{font-size:12.5px;color:var(--text3);}
   .lg-t{font-family:var(--round-font);font-weight:900;font-size:22px;letter-spacing:-.8px;margin-bottom:5px;text-align:center;}
@@ -149,6 +153,34 @@
   .rbar{height:4px;background:var(--hair);border-radius:99px;overflow:hidden;}
   .rbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--g-main),var(--g-dark));border-radius:99px;transition:width .1s linear;}
   .lg-link{font-size:12px;font-weight:700;color:var(--text3);cursor:pointer;text-align:center;margin-top:12px;}
+
+  /* ── Acabado tipo app de iPhone: profundidad en tarjetas, botones y campos ── */
+  .lg-logo .m{background:none;overflow:hidden;box-shadow:0 16px 30px -12px rgba(15,81,50,.6),0 3px 8px rgba(15,81,50,.18);}
+  .lg-btn{min-height:50px;border-radius:14px;transition:transform .12s ease,box-shadow .12s ease;-webkit-tap-highlight-color:transparent;}
+  .lg-btn:active{transform:scale(.975);}
+  .lg-btn.primary{background:#1A7A4A;box-shadow:0 12px 22px -10px rgba(15,81,50,.6),0 2px 4px rgba(15,81,50,.25),inset 0 1px 0 rgba(255,255,255,.22);}
+  .lg-btn.primary:active{box-shadow:0 5px 10px -6px rgba(15,81,50,.6),inset 0 1px 0 rgba(255,255,255,.18);}
+  .lg-btn.google{border:1px solid rgba(60,60,67,.14);box-shadow:0 8px 18px -10px rgba(20,20,30,.28),0 1px 3px rgba(20,20,30,.08),inset 0 1px 0 #fff;}
+  .lg-btn.ghost{background:#fff;border:1px solid rgba(60,60,67,.14);box-shadow:0 6px 14px -9px rgba(20,20,30,.25),0 1px 2px rgba(20,20,30,.06);}
+  .fld input,.fld select{background:#fff;border:1px solid rgba(60,60,67,.18);border-radius:12px;padding:13px 14px;box-shadow:inset 0 1px 2px rgba(20,20,30,.06),0 1px 0 #fff;}
+  .fld input:focus,.fld select:focus{box-shadow:0 0 0 3.5px var(--g-light),inset 0 1px 2px rgba(20,20,30,.05);}
+  .seg{gap:9px;}
+  .seg button{background:#fff;border:1px solid rgba(60,60,67,.14);border-radius:13px;padding:12px 6px;box-shadow:0 6px 12px -8px rgba(20,20,30,.28),0 1px 2px rgba(20,20,30,.06);transition:transform .12s;}
+  .seg button:active{transform:scale(.97);}
+  .seg button.on{background:var(--g-light);border-color:var(--g-main);box-shadow:0 6px 12px -8px rgba(15,81,50,.5),inset 0 0 0 1px var(--g-main);}
+  .tgl{background:#fff;border:1px solid rgba(60,60,67,.14);border-radius:16px;box-shadow:0 10px 20px -14px rgba(20,20,30,.3),0 1px 3px rgba(20,20,30,.07);}
+  .tgl.on{background:var(--g-light);border-color:var(--g-main);box-shadow:0 10px 20px -14px rgba(15,81,50,.45),inset 0 0 0 1px var(--g-main);}
+  .mc{border:1px solid rgba(60,60,67,.14);border-radius:18px;box-shadow:0 12px 24px -16px rgba(20,20,30,.32),0 1px 3px rgba(20,20,30,.07);transition:transform .12s;}
+  .mc:active{transform:scale(.985);}
+  .mc.on{border-color:var(--g-main);box-shadow:0 0 0 3px var(--g-light),0 12px 24px -16px rgba(15,81,50,.45);}
+  .mc .r{background:#F4F6F5;box-shadow:inset 0 1px 2px rgba(20,20,30,.05);}
+  .dt-box,.u-pill{background:#fff;border:1px solid rgba(60,60,67,.14);border-radius:16px;box-shadow:0 10px 20px -14px rgba(20,20,30,.3),0 1px 3px rgba(20,20,30,.07);}
+  .dt-box input{border:1px solid rgba(60,60,67,.18);box-shadow:inset 0 1px 2px rgba(20,20,30,.06);}
+  .plan-box,.bl-row{border:1px solid rgba(60,60,67,.12);box-shadow:0 12px 24px -16px rgba(20,20,30,.32),0 1px 3px rgba(20,20,30,.07);}
+  .bl-tot{background:#1A7A4A;box-shadow:0 14px 24px -14px rgba(15,81,50,.7),0 2px 5px rgba(15,81,50,.2),inset 0 1px 0 rgba(255,255,255,.18);}
+  .bc-cta{box-shadow:0 12px 22px -14px rgba(15,81,50,.5),0 1px 3px rgba(15,81,50,.12);}
+  .fld .inc-in input{background:transparent;border:0;border-radius:0;box-shadow:none;padding:0;}
+  .wz-steps .st.on .n{box-shadow:0 0 0 4px var(--g-light),0 4px 8px -3px rgba(15,81,50,.5);}
 </style>
 </head>
 <body>
@@ -164,7 +196,7 @@
     <!-- ══ CONECTAR ══ -->
     <div class="lg-view show" id="vConnect">
       <div class="lg-logo">
-        <div class="m">💎</div>
+        <div class="m"><img src="icons/icon-192.png" alt="FinTrack" width="56" height="56"></div>
         <h2>FinTrack Pro</h2>
         <p data-es="Tus finanzas, bajo control" data-en="Your finances, under control">Tus finanzas, bajo control</p>
       </div>

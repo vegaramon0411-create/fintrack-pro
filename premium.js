@@ -8244,32 +8244,50 @@ window.useCredit = FT.useCredit;
 window.addExtraCredits = FT.addExtraCredits;
 
 /* ── Pantalla de carga + app instalable (dic-2026, logo Opcion 3) ──
-   Fondo verde liso con el nombre en blanco; el subrayado se dibuja y sube, y todo se difumina hacia la app.
-   Solo se ve al abrir la app instalada (pantalla de inicio) y UNA vez por sesion; en el navegador normal no estorba. */
+   Todo verde con el nombre en blanco; el subrayado se dibuja y sube, y se difumina hacia la app.
+   Solo al abrir la app instalada DESDE CERO (una vez por sesion): al volver de otra app o cambiar de pagina no sale.
+   Dura lo que la animacion (MIN) y se queda hasta que la pagina este lista (carga + letras), con tope MAX.
+   El logo mide 64.6% del ancho y va centrado, IGUAL que las imagenes de arranque de iOS (tools/make-splash.js):
+   asi el paso de la imagen a esta pantalla no se mueve. La imagen lleva solo el nombre; aqui se dibuja el subrayado. */
 FT.showSplash = function (force) {
   try {
     if (document.getElementById('ft-splash')) return;
     var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
     if (!force && !standalone) return;
-    // Dura ~3 s aunque la pagina ya haya cargado. Se guarda hasta cuando, para
-    // que siga en la pagina siguiente si login.html redirige a mitad.
-    var HOLD = 2600, FADE = 400, left = HOLD, resumed = false;
+    var MIN = 1350, MAX = 2600, FADE = 350, now = Date.now(), t0 = now, resumed = false;
     if (!force) {
-      var until = parseInt(sessionStorage.getItem('ft_splash_until'), 10);
-      if (until) { left = Math.min(HOLD, until - Date.now()); resumed = true; if (left <= 0) return; }
-      else sessionStorage.setItem('ft_splash_until', String(Date.now() + HOLD));
+      if (sessionStorage.getItem('ft_splash_done')) return;
+      var prev = parseInt(sessionStorage.getItem('ft_splash_t0'), 10);
+      if (prev) { if (now - prev >= MAX) { sessionStorage.setItem('ft_splash_done', '1'); return; } t0 = prev; resumed = true; }
+      else sessionStorage.setItem('ft_splash_t0', String(t0));
     }
+    var root = document.documentElement, oldBg = root.style.background, oldOv = root.style.overflow;
+    root.style.background = '#1A7A4A'; root.style.overflow = 'hidden';
     var st = document.createElement('style');
-    st.textContent = '#ft-splash{position:fixed;inset:0;z-index:99999;background:#1A7A4A;display:flex;align-items:center;justify-content:center;animation:ftsp-out ' + FADE + 'ms ease ' + left + 'ms forwards}' +
-      '#ft-splash svg{width:min(70vw,320px);height:auto}#ft-splash path{stroke-dasharray:200;stroke-dashoffset:200;animation:ftsp-dr .9s cubic-bezier(.6,0,.2,1) .15s forwards}' +
-      '#ft-splash circle{opacity:0;animation:ftsp-dot .25s ease 1s forwards}' +
-      (resumed ? '#ft-splash path{animation:none;stroke-dashoffset:0}#ft-splash circle{animation:none;opacity:1}' : '') +
-      '@keyframes ftsp-dr{to{stroke-dashoffset:0}}@keyframes ftsp-dot{to{opacity:1}}@keyframes ftsp-out{to{opacity:0;visibility:hidden}}';
+    st.textContent = '#ft-splash{position:fixed;left:0;top:0;width:100%;height:100%;z-index:99999;background:#1A7A4A;display:flex;align-items:center;justify-content:center;transition:opacity ' + FADE + 'ms ease}' +
+      '#ft-splash.out{opacity:0}#ft-splash svg{width:min(64.6vw,340px);height:auto;display:block;overflow:visible}' +
+      '#ft-splash .u{stroke-dasharray:200;stroke-dashoffset:200;animation:ftsp-dr .9s cubic-bezier(.6,0,.2,1) .15s forwards}' +
+      '#ft-splash .d{opacity:0;animation:ftsp-dot .25s ease 1s forwards}' +
+      (resumed ? '#ft-splash .u{animation:none;stroke-dashoffset:0}#ft-splash .d{animation:none;opacity:1}' : '') +
+      '@keyframes ftsp-dr{to{stroke-dashoffset:0}}@keyframes ftsp-dot{to{opacity:1}}';
     var el = document.createElement('div'); el.id = 'ft-splash'; el.setAttribute('aria-hidden', 'true');
-    el.innerHTML = '<svg viewBox="0 0 210 80"><text x="105" y="42" text-anchor="middle" font-family="Nunito,Segoe UI,sans-serif" font-weight="900" font-size="36" letter-spacing="-.5" fill="#fff">FinTrack</text>' +
-      '<path d="M30 66 C72 66 100 65 132 60 S176 54 190 48" stroke="#fff" stroke-width="4.5" stroke-linecap="round" fill="none"/><circle cx="190" cy="48" r="4" fill="#fff"/></svg>';
-    (document.head || document.documentElement).appendChild(st); document.documentElement.appendChild(el);
-    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); if (st.parentNode) st.parentNode.removeChild(st); }, left + FADE + 100);
+    el.innerHTML = '<svg viewBox="0 0 210 80"><path fill="#fff" d="M38.03 42.32Q36.44 42.32 35.56 41.44Q34.68 40.56 34.68 38.90L34.68 20.04Q34.68 18.38 35.56 17.50Q36.44 16.62 38.13 16.62L50.12 16.62Q51.42 16.62 52.07 17.27Q52.71 17.92 52.71 19.14Q52.71 20.40 52.07 21.07Q51.42 21.73 50.12 21.73L41.30 21.73L41.30 26.84L49.33 26.84Q50.59 26.84 51.26 27.49Q51.92 28.14 51.92 29.36Q51.92 30.62 51.26 31.27Q50.59 31.92 49.33 31.92L41.30 31.92L41.30 38.90Q41.30 42.32 38.03 42.32M59.20 42.32Q57.69 42.32 56.86 41.42Q56.03 40.52 56.03 38.83L56.03 27.46Q56.03 25.76 56.86 24.86Q57.69 23.96 59.20 23.96Q60.75 23.96 61.59 24.86Q62.44 25.76 62.44 27.46L62.44 38.83Q62.44 40.52 61.61 41.42Q60.78 42.32 59.20 42.32M59.20 21.41Q57.51 21.41 56.59 20.62Q55.67 19.82 55.67 18.31Q55.67 16.84 56.59 16.04Q57.51 15.25 59.20 15.25Q60.96 15.25 61.86 16.04Q62.76 16.84 62.76 18.31Q62.76 19.82 61.86 20.62Q60.96 21.41 59.20 21.41M68.81 42.32Q67.30 42.32 66.47 41.50Q65.65 40.67 65.65 39.08L65.65 27.17Q65.65 25.62 66.46 24.79Q67.27 23.96 68.78 23.96Q70.29 23.96 71.08 24.79Q71.87 25.62 71.87 27.17L71.87 28.86L71.48 27.38Q72.34 25.69 73.94 24.79Q75.55 23.89 77.60 23.89Q79.72 23.89 81.09 24.70Q82.46 25.51 83.14 27.22Q83.83 28.93 83.83 31.52L83.83 39.08Q83.83 40.67 83 41.50Q82.17 42.32 80.62 42.32Q79.07 42.32 78.25 41.50Q77.42 40.67 77.42 39.08L77.42 31.78Q77.42 30.16 76.86 29.47Q76.30 28.79 75.22 28.79Q73.78 28.79 72.92 29.71Q72.05 30.62 72.05 32.17L72.05 39.08Q72.05 42.32 68.81 42.32M96.68 42.32Q95.10 42.32 94.23 41.44Q93.37 40.56 93.37 38.98L93.37 22.02L87.72 22.02Q86.39 22.02 85.68 21.32Q84.98 20.62 84.98 19.32Q84.98 17.99 85.68 17.30Q86.39 16.62 87.72 16.62L105.65 16.62Q106.98 16.62 107.68 17.30Q108.38 17.99 108.38 19.32Q108.38 20.62 107.68 21.32Q106.98 22.02 105.65 22.02L99.99 22.02L99.99 38.98Q99.99 40.56 99.17 41.44Q98.34 42.32 96.68 42.32M110.08 42.32Q108.49 42.32 107.65 41.50Q106.80 40.67 106.80 39.08L106.80 27.17Q106.80 25.62 107.61 24.79Q108.42 23.96 109.93 23.96Q111.45 23.96 112.24 24.79Q113.03 25.62 113.03 27.17L113.03 28.64L112.67 28.64Q113.03 26.48 114.52 25.22Q116.02 23.96 118.25 23.89Q119.29 23.86 119.82 24.41Q120.34 24.97 120.37 26.48Q120.37 27.78 119.83 28.54Q119.29 29.29 117.78 29.44L116.95 29.51Q115.05 29.69 114.18 30.57Q113.32 31.45 113.32 33.18L113.32 39.08Q113.32 40.67 112.49 41.50Q111.66 42.32 110.08 42.32M127.90 42.40Q125.85 42.40 124.28 41.64Q122.72 40.88 121.84 39.57Q120.95 38.26 120.95 36.56Q120.95 34.62 121.96 33.50Q122.97 32.39 125.20 31.90Q127.43 31.42 131.14 31.42L133.12 31.42L133.12 34.44L131.14 34.44Q129.74 34.44 128.82 34.64Q127.90 34.84 127.47 35.25Q127.04 35.66 127.04 36.31Q127.04 37.14 127.63 37.68Q128.23 38.22 129.34 38.22Q130.24 38.22 130.94 37.82Q131.65 37.43 132.08 36.73Q132.51 36.02 132.51 35.09L132.51 30.91Q132.51 29.62 131.84 29.08Q131.18 28.54 129.56 28.54Q128.69 28.54 127.61 28.73Q126.53 28.93 125.20 29.44Q124.23 29.80 123.55 29.54Q122.86 29.29 122.48 28.68Q122.11 28.07 122.12 27.35Q122.14 26.63 122.59 25.98Q123.04 25.33 123.98 24.97Q125.71 24.32 127.16 24.11Q128.62 23.89 129.85 23.89Q132.80 23.89 134.72 24.74Q136.65 25.58 137.60 27.33Q138.56 29.08 138.56 31.81L138.56 39.08Q138.56 40.67 137.80 41.50Q137.05 42.32 135.61 42.32Q134.13 42.32 133.36 41.50Q132.58 40.67 132.58 39.08L132.58 38.15L132.80 38.65Q132.62 39.80 131.97 40.63Q131.32 41.46 130.28 41.93Q129.23 42.40 127.90 42.40M150.73 42.40Q147.74 42.40 145.53 41.28Q143.31 40.16 142.09 38.06Q140.87 35.95 140.87 33.11Q140.87 30.95 141.55 29.24Q142.23 27.53 143.55 26.34Q144.86 25.15 146.68 24.52Q148.50 23.89 150.73 23.89Q151.77 23.89 152.93 24.09Q154.08 24.29 155.30 24.83Q156.17 25.15 156.51 25.82Q156.85 26.48 156.80 27.24Q156.74 28 156.36 28.61Q155.99 29.22 155.32 29.44Q154.65 29.65 153.83 29.26Q153.25 28.97 152.62 28.84Q151.99 28.72 151.41 28.72Q150.44 28.72 149.70 29Q148.97 29.29 148.46 29.85Q147.96 30.41 147.69 31.24Q147.42 32.06 147.42 33.11Q147.42 35.20 148.46 36.38Q149.51 37.57 151.41 37.57Q151.99 37.57 152.60 37.45Q153.21 37.32 153.83 37.03Q154.65 36.64 155.30 36.87Q155.95 37.10 156.35 37.72Q156.74 38.33 156.78 39.07Q156.81 39.80 156.45 40.47Q156.09 41.14 155.23 41.46Q154.04 42 152.91 42.20Q151.77 42.40 150.73 42.40M161.79 42.32Q160.27 42.32 159.45 41.50Q158.62 40.67 158.62 39.08L158.62 19.54Q158.62 17.95 159.45 17.12Q160.27 16.30 161.79 16.30Q163.33 16.30 164.18 17.12Q165.03 17.95 165.03 19.54L165.03 31.42L165.10 31.42L169.49 26.09Q170.39 25.01 171.16 24.49Q171.94 23.96 173.27 23.96Q174.60 23.96 175.32 24.61Q176.04 25.26 176.08 26.23Q176.11 27.20 175.29 28.18L170.53 33.79L170.53 31.56L175.86 38.26Q176.65 39.26 176.51 40.22Q176.37 41.17 175.59 41.75Q174.82 42.32 173.63 42.32Q172.19 42.32 171.33 41.80Q170.46 41.28 169.60 40.16L165.10 34.62L165.03 34.62L165.03 39.08Q165.03 42.32 161.79 42.32"/>' +
+      '<path class="u" d="M30 66 C72 66 100 65 132 60 S176 54 190 48" stroke="#fff" stroke-width="4.5" stroke-linecap="round" fill="none"/><circle class="d" cx="190" cy="48" r="4" fill="#fff"/></svg>';
+    (document.head || root).appendChild(st); root.appendChild(el);
+    var gone = false, ready = false;
+    function clean() { if (el.parentNode) el.parentNode.removeChild(el); if (st.parentNode) st.parentNode.removeChild(st); root.style.background = oldBg; root.style.overflow = oldOv; }
+    function finish() {
+      if (gone) return; gone = true;
+      if (!force) try { sessionStorage.setItem('ft_splash_done', '1'); } catch (e) {}
+      el.className = 'out'; setTimeout(clean, FADE + 60);
+    }
+    function check() { if (ready && Date.now() - t0 >= MIN) finish(); }
+    // lista = pagina cargada + letras listas + un cuadro ya pintado
+    var loaded = new Promise(function (ok) { if (document.readyState === 'complete') ok(); else window.addEventListener('load', ok); });
+    var fonts = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+    Promise.all([loaded, fonts]).then(function () { requestAnimationFrame(function () { requestAnimationFrame(function () { ready = true; check(); }); }); });
+    setTimeout(check, Math.max(0, MIN - (now - t0)) + 20);
+    setTimeout(finish, Math.max(0, MAX - (now - t0)));
   } catch (e) {}
 };
 if (!/jsdom/i.test(navigator.userAgent || '')) {

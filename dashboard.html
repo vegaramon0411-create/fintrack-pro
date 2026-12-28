@@ -12,6 +12,9 @@
 <meta name="apple-mobile-web-app-title" content="FinTrack">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-startup-image" media="(device-width:430px) and (device-height:932px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width:402px) and (device-height:874px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width:420px) and (device-height:912px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1260x2736.png">
+<link rel="apple-touch-startup-image" media="(device-width:440px) and (device-height:956px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1320x2868.png">
 <link rel="apple-touch-startup-image" media="(device-width:393px) and (device-height:852px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1179x2556.png">
 <link rel="apple-touch-startup-image" media="(device-width:428px) and (device-height:926px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1284x2778.png">
 <link rel="apple-touch-startup-image" media="(device-width:390px) and (device-height:844px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1170x2532.png">
@@ -41,6 +44,12 @@
   .d-bud-h .r{font-family:var(--round-font);font-weight:900;font-size:18px;letter-spacing:-.5px;cursor:pointer;background:none;border:none;color:var(--ink);}
   .d-bud-a{display:flex;justify-content:space-between;margin-top:11px;font-size:10.5px;font-weight:700;color:var(--text3);}
   .d-bud-a button{background:none;border:none;color:var(--text3);font-weight:700;font-size:10.5px;cursor:pointer;font-family:var(--ui-font);}
+  /* Tarjeta principal de Inicio: verde solido y delgada (el unico bloque de color de la pantalla) */
+  .d-bud{background:#1A7A4A;border:none;padding:14px 18px 12px;box-shadow:0 10px 24px -10px rgba(15,81,50,.55),0 2px 6px rgba(15,81,50,.18);}
+  .d-bud .d-bud-h .t{color:rgba(255,255,255,.78);}.d-bud .d-bud-h .r{color:#fff;}
+  .d-bud .d-bud-a,.d-bud .d-bud-a button{color:rgba(255,255,255,.88);}
+  .d-bud .d-bud-day{color:rgba(255,255,255,.88);border-top-color:rgba(255,255,255,.25);}
+  .d-bud .ft-track{background:rgba(255,255,255,.25);}.d-bud .ft-fill{background:#fff;}
   .d-bud-day{font-size:10.5px;font-weight:700;color:var(--text3);text-align:center;margin-top:9px;padding-top:9px;border-top:1px solid var(--hair);}
 
   .d-legend{font-size:9.5px;color:var(--text3);text-align:center;display:flex;align-items:center;justify-content:center;gap:5px;margin-top:8px;}
@@ -421,7 +430,7 @@ function render() {
       splitHTML +
     '</div>' +
 
-    '<div class="ft-card">' +
+    '<div class="ft-card d-bud">' +
       '<div class="d-bud-h"><span class="t">' + budCap + '</span>' +
         '<button class="r" onclick="explain(\'' + budExplainKind + '\')">' + FT.money(budLeftShown, { cents: true }) + ' ' + (es ? 'restante' : 'left') + '</button></div>' +
       '<div class="ft-track"><div class="ft-fill" id="dFill"></div></div>' +
