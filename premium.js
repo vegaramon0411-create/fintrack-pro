@@ -4253,13 +4253,13 @@ function openPicker(o) {
     { t: 'ingreso', e: '🏠', l: es ? 'Aporte al hogar' : 'Household contribution', p: { incomeHogar: true } },
     { t: 'inversion', e: '📈', l: es ? 'Inversión del hogar' : 'Household investment', p: { hogar: true } },
     { t: 'suscripcion', e: '🔄', l: es ? 'Suscripción' : 'Subscription', p: { hogar: true } },
-    { t: 'servicio', e: '🏠', l: es ? 'Servicio' : 'Utility bill' },
+    { t: 'servicio', e: '⚡', l: es ? 'Servicio' : 'Utility bill' },
     { t: 'emerg-hogar', e: '🛡️', l: es ? 'Depósito a emergencia del hogar' : 'Household emergency deposit', k: 'h' }
   ] : [
     { t: 'cheque', e: '🧾', l: es ? 'Recibí mi cheque' : 'I got paid', k: 'c' },
     { t: 'gasto', e: '💸', l: es ? 'Gasto' : 'Expense' }, { t: 'ingreso', e: '💰', l: es ? 'Ingreso' : 'Income' },
-    { t: 'ahorro', e: '💵', l: es ? 'Ahorro' : 'Savings' }, { t: 'inversion', e: '📈', l: es ? 'Inversión' : 'Investment' },
-    { t: 'suscripcion', e: '🔄', l: es ? 'Suscripción' : 'Subscription' }, { t: 'servicio', e: '🏠', l: es ? 'Servicio hogar' : 'Utility bill' },
+    { t: 'ahorro', e: '💰', l: es ? 'Ahorro' : 'Savings' }, { t: 'inversion', e: '📈', l: es ? 'Inversión' : 'Investment' },
+    { t: 'suscripcion', e: '🔄', l: es ? 'Suscripción' : 'Subscription' }, { t: 'servicio', e: '⚡', l: es ? 'Servicio hogar' : 'Utility bill' },
     { t: 'emerg-personal', e: '🛡️', l: es ? 'Depósito a mi emergencia' : 'Deposit to my emergency', k: 'p' }
   ];
   var tagH = '<span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;background:var(--g-light);color:var(--g-dark)">🏠 ' + (es ? 'DE LOS DOS' : 'SHARED') + '</span>';
@@ -4269,7 +4269,7 @@ function openPicker(o) {
     html: '<div style="display:grid;grid-template-columns:1fr 1fr;gap:9px">' +
       items.map(function (it, i) {
         var sp = it.k ? 'grid-column:span 2;' : '', st = it.k === 'h' ? 'border-color:var(--g-main);background:var(--g-light);' : it.k === 'p' ? 'border-color:var(--blue);background:var(--sky-bg);' : it.k === 'c' ? 'border:1px solid var(--hair);background:var(--sunk);flex-direction:row;justify-content:center;padding:12px 8px;' : 'border:1px solid var(--hair);background:var(--sunk);';
-        return '<button class="tap" data-i="' + i + '" style="' + sp + 'display:flex;flex-direction:column;align-items:center;gap:5px;padding:15px 8px;border-radius:13px;border:1px solid var(--hair);' + st + 'cursor:pointer;font-family:var(--ui-font);font-size:12px;font-weight:800;color:var(--ink)"><span class="ft-picker-ic" style="font-size:21px">' + (FT.lineIcon('t:' + it.t) || it.e) + '</span>' + it.l + (it.k === 'h' ? tagH : it.k === 'p' ? tagP : '') + '</button>';
+        return '<button class="tap" data-i="' + i + '" style="' + sp + 'display:flex;flex-direction:column;align-items:center;gap:5px;padding:15px 8px;border-radius:13px;border:1px solid var(--hair);' + st + 'cursor:pointer;font-family:var(--ui-font);font-size:12px;font-weight:800;color:var(--ink)"><span class="ft-picker-ic" style="font-size:27px">' + it.e + '</span>' + it.l + (it.k === 'h' ? tagH : it.k === 'p' ? tagP : '') + '</button>';
       }).join('') + '</div>'
   });
   ov.setAttribute('data-picker', '1');
@@ -5731,6 +5731,8 @@ button{font-family:var(--ui-font);}
 .ft-nav-item.on{background:rgba(118,118,128,.14);color:#000;font-weight:600;}
 .ft-nav-item .l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;padding:0 2px;}
 .ft-nav-item .i{width:24px;height:24px;display:block;line-height:0;}.ft-nav-item .i svg{width:24px;height:24px;display:block;}
+.ft-nav-item .i{font-size:22px;line-height:1;transition:opacity .18s,filter .18s,transform .18s;}.ft-nav-item .i .ft-em{width:26px;height:26px;font-size:22px;vertical-align:top;}
+.ft-nav-item:not(.on) .i{opacity:.78;filter:saturate(.8);}.ft-nav-item.on .i{transform:scale(1.06);}
 .ft-nav-plus{width:48px;height:48px;margin:0 4px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;font-size:26px;line-height:1;color:#fff;cursor:pointer;background:linear-gradient(135deg,var(--g-dark),var(--g-main));box-shadow:0 8px 18px -6px rgba(15,81,50,.55);border:none;}
 
 /* OVERLAYS: modal + hoja inferior — encabezado y pie FIJOS, solo el centro hace scroll */
@@ -5827,6 +5829,8 @@ button{font-family:var(--ui-font);}
 .ft-field input:focus,.ft-field select:focus,.ft-field textarea:focus{background:#fff;border-color:var(--g-main);box-shadow:0 0 0 4px rgba(26,122,74,.12);}
 .ft-more-item .ic{width:54px;height:54px;border-radius:17px;background:linear-gradient(180deg,#fff,var(--sunk));border:.5px solid var(--hair2);box-shadow:0 6px 14px -8px rgba(20,20,30,.28),inset 0 1px 0 #fff;color:var(--ink);}
 .ft-more-item .ic svg,.ft-ico svg{width:25px;height:25px;display:block;}
+.ft-more-item .ic{font-size:31px;}
+.ft-more-item .ic .ft-em{font-size:31px;}
 .ft-more-item span{color:#3C3C43;font-weight:600;}
 .ft-picker-ic{display:grid;place-items:center;height:26px;}.ft-picker-ic svg{width:26px;height:26px;display:block;}
 .ft-toast{background:rgba(28,28,30,.82);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);}
@@ -6330,9 +6334,9 @@ LINE_ICONS['t:emerg-hogar'] = LINE_ICONS['t:emerg-personal'] = LINE_ICONS['emerg
 FT.lineIcon = function (key) { return LINE_ICONS[key] || ''; };
 
 var MORE_GROUPS = [
-  { key: 'more_group_review', items: [['household', 'hogar.html', '👥'], ['l_analisis', 'analisis.html', '📈']] },
-  { key: 'money_group_your', items: [['l_ahorro', 'ahorro.html', '💵'], ['l_emergencia', 'emergencia.html', '🛡️'], ['l_inversiones', 'inversiones.html', '🏦'], ['l_metas', 'metas.html', '🎯']] },
-  { key: 'money_group_debts', items: [['l_deudas', 'deudas.html', '💳'], ['l_suscripciones', 'suscripciones.html', '🔄'], ['l_servicios', 'servicios.html', '🏠'], ['l_recurrentes', 'recurrentes.html', '♻️']] },
+  { key: 'more_group_review', items: [['household', 'hogar.html', '🏠'], ['l_analisis', 'analisis.html', '📊']] },
+  { key: 'money_group_your', items: [['l_ahorro', 'ahorro.html', '💰'], ['l_emergencia', 'emergencia.html', '🛡️'], ['l_inversiones', 'inversiones.html', '📈'], ['l_metas', 'metas.html', '🎯']] },
+  { key: 'money_group_debts', items: [['l_deudas', 'deudas.html', '💳'], ['l_suscripciones', 'suscripciones.html', '🔄'], ['l_servicios', 'servicios.html', '⚡'], ['l_recurrentes', 'recurrentes.html', '📅']] },
   { key: 'money_group_input', items: [['l_scanner', 'scanner.html', '📷'], ['l_importar', 'importar.html', '📥']] },
   { key: 'money_group_analysis', items: [['l_reporte', 'reporte.html', '📄'], ['l_asistente', 'scanner.html#chat', '💬']] },
   { key: 'money_group_account', items: [['l_perfil', 'perfil.html', '👤'], ['l_config', 'config.html', '⚙️'], ['l_saldos', 'onboarding.html', '🧮']] }
@@ -6345,7 +6349,7 @@ FT.openMore = function () {
     if (!items.length) return '';
     return '<div class="ft-more-group"><h5>' + FT.t(g.key) + '</h5><div class="ft-more-grid">' +
       items.map(function (it) {
-        return '<a class="ft-more-item tap" href="' + it[1] + '"><span class="ic">' + (FT.lineIcon(it[1].toLowerCase()) || it[2]) + '</span><span>' + FT.t(it[0]) + '</span></a>';
+        return '<a class="ft-more-item tap" href="' + it[1] + '"><span class="ic">' + it[2] + '</span><span>' + FT.t(it[0]) + '</span></a>';
       }).join('') + '</div></div>';
   }).join('') +
   '<button class="ft-btn ft-btn-ghost tap" id="ft-logout-btn" style="margin-top:4px">🚪 ' + FT.t('logout') + '</button>';
@@ -6442,12 +6446,8 @@ FT.shell = function (opts) {
   // NAV
   var nav = document.createElement('nav');
   nav.className = 'ft-nav';
-  var NAV_ICO = {
-    home:  ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 3.8l8.5 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-4v-6h-6v6H5A1.5 1.5 0 0 1 3.5 19z"/></svg>', '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M11.1 3.1a1.5 1.5 0 0 1 1.8 0l8 6.3c.4.3.6.7.6 1.2V19a2 2 0 0 1-2 2h-3.7a.8.8 0 0 1-.8-.8V15a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5.2a.8.8 0 0 1-.8.8H4.5a2 2 0 0 1-2-2v-8.4c0-.5.2-.9.6-1.2z"/></svg>'],
-    money: ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/><path d="M16 14.5h2"/><path d="M6 6l9-2.5 1.2 2.5"/></svg>', '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 6 15.1 3.4a1 1 0 0 1 1.1.5L17 6z"/><path fill="currentColor" fill-rule="evenodd" d="M6 6.5h12a3 3 0 0 1 3 3V9H3v.5a3 3 0 0 1 3-3zM3 10.5h18V16a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm13 3.25a.75.75 0 0 0 0 1.5h2a.75.75 0 0 0 0-1.5z"/></svg>'],
-    hist:  ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20"/><circle cx="4.3" cy="6.5" r=".6" fill="currentColor"/><circle cx="4.3" cy="12" r=".6" fill="currentColor"/><circle cx="4.3" cy="17.5" r=".6" fill="currentColor"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20"/><circle cx="4.3" cy="6.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.3" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4.3" cy="17.5" r="1.3" fill="currentColor" stroke="none"/></svg>'],
-    more:  ['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="6.5" r="2.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>', '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6.5" cy="6.5" r="3"/><circle cx="17.5" cy="6.5" r="3"/><circle cx="6.5" cy="17.5" r="3"/><circle cx="17.5" cy="17.5" r="3"/></svg>']
-  };
+  // Iconos de la barra: los mismos emojis 3D de toda la app (se dibujan solos al entrar al DOM)
+  var NAV_ICO = { home: ['\uD83C\uDFE1','\uD83C\uDFE1'], money: ['\uD83D\uDCB5','\uD83D\uDCB5'], hist: ['\uD83E\uDDFE','\uD83E\uDDFE'], more: ['\uD83D\uDDC2\uFE0F','\uD83D\uDDC2\uFE0F'] };
   function item(k, label, url) {
     var on = opts.active === k;
     return '<a class="ft-nav-item tap ' + (on ? 'on' : '') + '" data-k="' + k + '" href="' + url + '"><span class="i">' + NAV_ICO[k][on ? 1 : 0] + '</span><span class="l">' + label + '</span></a>';
@@ -7051,7 +7051,7 @@ FT.recurringItemsScreen = function (opts) {
 
   var key = isSub ? K.subs : K.servicios;
   var histKey = isSub ? K.subsHist : K.serviciosHist;
-  var icon = isSub ? '🔄' : '🏠';
+  var icon = isSub ? '🔄' : '⚡';
   var pastel = isSub ? 'pink' : 'coral';
   var pastelTx = isSub ? 'var(--pink-tx)' : 'var(--coral-tx)';
   // 15-oct-2026: estas categorías no tenían rama de idioma -- un usuario en
@@ -8157,6 +8157,69 @@ FT.boot = function () {
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', FT.boot);
 else FT.boot();
+
+/* ── Emojis = iconos propios de la app (Fluent Emoji 3D de Microsoft, licencia MIT) ──
+   El emoji del sistema se dibuja distinto en cada telefono y se ve pixelado al agrandarlo. Aqui cada emoji
+   conocido se muestra como imagen propia (icons/e/<codigo>.webp), igual en todos los aparatos.
+   El texto NO cambia: el emoji sigue dentro del <span class="ft-em"> (transparente), asi que copiar, leer o
+   comparar texto funciona igual. Lo que no esta en la lista (o va en inputs/selects) queda como emoji normal.
+   ALIAS: un mismo destino usa SIEMPRE el mismo icono aunque el texto guardado use otro emoji. */
+(function () {
+  var AV = {}; '1f195 1f3e1 1f30d 1f310 1f31f 1f354 1f381 1f389 1f393 1f3ac 1f3af 1f3c6 1f3e0 1f3e6 1f3f7 1f431 1f436 1f437 1f440 1f44b 1f44d 1f455 1f464 1f465 1f469 1f48a 1f48d 1f48e 1f49a 1f4a1 1f4a7 1f4ac 1f4b0 1f4b3 1f4b5 1f4b8 1f4be 1f4c4 1f4c5 1f4c8 1f4ca 1f4cb 1f4cc 1f4ce 1f4cf 1f4d0 1f4dd 1f4e4 1f4e5 1f4e6 1f4e7 1f4e8 1f4f1 1f4f6 1f4f7 1f4f8 1f500 1f501 1f504 1f50d 1f512 1f514 1f517 1f522 1f525 1f527 1f534 1f550 1f5bc 1f5c2 1f5d1 1f5d3 1f600 1f60e 1f680 1f697 1f6a8 1f6aa 1f6d2 1f6df 1f6e0 1f6e1 1f7e1 1f916 1f98a 1f9d1-200d-1f4bc 1f9d1 1f9ee 1f9f9 1f9fe 21a9 2328 23ed 23f0 23f3 23f8 25b6 267b 2696 2699 26a0 26a1 26fd 2705 2708 2709 270b 270f 2728 274c 2753 2795 2b07 2b50'.split(' ').forEach(function (k) { AV[k] = 1; });
+  var ALIAS = { '1f6e1': '1f6df', '1f5d3': '1f4c5', '267b': '1f4c5', '1f37d': '1f354' }; // 🛡->🛟 Emergencia, 🗓 y ♻ -> 📅 Programados
+  var SKIP = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, OPTION: 1, SELECT: 1, INPUT: 1, TITLE: 1, NOSCRIPT: 1, CODE: 1 };
+  var RE;
+  try { RE = /\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic}\uFE0F?|[\u{1F3FB}-\u{1F3FF}])*/gu; } catch (e) { return; }
+  var QUICK = /[\u00A9\u203C-\u3299\u{1F000}-\u{1FAFF}]/u;
+  function code(s) { var a = []; Array.from(s).forEach(function (ch) { var c = ch.codePointAt(0); if (c !== 0xFE0F) a.push(c.toString(16)); }); return a.join('-'); }
+  function fix(n) {
+    var t = n.data;
+    if (!QUICK.test(t)) return;
+    var p = n.parentNode;
+    if (!p || SKIP[p.nodeName] || (p.classList && p.classList.contains('ft-em'))) return;
+    RE.lastIndex = 0;
+    var frag = null, last = 0, m, k;
+    while ((m = RE.exec(t))) {
+      k = code(m[0]); k = ALIAS[k] || k;
+      if (!AV[k]) continue;
+      if (!frag) frag = document.createDocumentFragment();
+      if (m.index > last) frag.appendChild(document.createTextNode(t.slice(last, m.index)));
+      var sp = document.createElement('span');
+      sp.className = 'ft-em'; sp.style.backgroundImage = 'url(icons/e/' + k + '.webp)'; sp.textContent = m[0];
+      frag.appendChild(sp);
+      last = m.index + m[0].length;
+    }
+    if (!frag) return;
+    if (last < t.length) frag.appendChild(document.createTextNode(t.slice(last)));
+    p.replaceChild(frag, n);
+  }
+  function walk(root) {
+    if (!root) return;
+    if (root.nodeType === 3) { fix(root); return; }
+    if (root.nodeType !== 1 || SKIP[root.nodeName]) return;
+    if (root.closest && root.closest('.ft-noem,[contenteditable="true"]')) return;
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), list = [], n;
+    while ((n = w.nextNode())) list.push(n);
+    list.forEach(fix);
+  }
+  FT.emojiParse = walk;
+  var pending = [], queued = false;
+  function flush() { queued = false; var l = pending; pending = []; l.forEach(function (n) { if (n.isConnected !== false) walk(n); }); }
+  var mo = new MutationObserver(function (ms) {
+    ms.forEach(function (m) {
+      if (m.type === 'characterData') pending.push(m.target);
+      else for (var i = 0; i < m.addedNodes.length; i++) pending.push(m.addedNodes[i]);
+    });
+    if (pending.length && !queued) { queued = true; Promise.resolve().then(flush); }
+  });
+  var st = document.createElement('style');
+  st.id = 'ft-em-css';
+  st.textContent = '.ft-em{display:inline-block;width:1.2em;height:1.2em;vertical-align:-.26em;background:center/contain no-repeat;color:transparent;-webkit-text-fill-color:transparent;overflow:hidden;white-space:nowrap;text-indent:-9em;line-height:1;letter-spacing:0;text-shadow:none;font-style:normal;user-select:none;-webkit-user-select:none}';
+  (document.head || document.documentElement).appendChild(st);
+  function start() { walk(document.body); }
+  mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
 
 /* ─────────────────────────────────────────────────────────────────────────
    18 · SHIM — nombres globales viejos (quitar cuando todas las pantallas usen FT.*)
