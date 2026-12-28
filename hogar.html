@@ -170,7 +170,7 @@ function renderNotConnected() {
   var L = es();
   document.getElementById('root').innerHTML =
     '<div style="text-align:center;padding:50px 16px 0">' +
-      '<div style="font-size:52px;margin-bottom:16px">👫</div>' +
+      '<div style="font-size:52px;margin-bottom:16px">👥</div>' +
       '<div style="font-size:19px;font-weight:800;margin-bottom:8px">' + (L ? 'Lleva el control en pareja' : 'Manage finances together') + '</div>' +
       '<div style="font-size:13px;color:var(--text3);margin-bottom:26px;line-height:1.5">' + (L ? 'Combinen sus ingresos, vean sus gastos del hogar y sepan cuánto le queda a cada quien cada mes.' : 'Combine your income, see household expenses and know how much each person has left each month.') + '</div>' +
       '<button class="ft-btn ft-btn-primary tap" style="margin-bottom:10px" onclick="startInvite()">+ ' + (L ? 'Invitar a mi hogar' : 'Invite to my home') + '</button>' +
@@ -414,7 +414,7 @@ function renderDashboard(hogar) {
 
     '<div class="hg-box"><h3><span>' + (L ? 'Pagos del hogar' : 'Household payments') + '</span></h3>' +
       hgRow('📅', L ? 'Programados' : 'Scheduled', '', "go('recurrentes.html')") +
-      hgRow('🏠', L ? 'Servicios' : 'Services', servicios.length ? FT.money(servTotal) + '/' + (L ? 'mes' : 'mo') : (L ? 'Sin registrar' : 'None yet'), "go('servicios.html')") +
+      hgRow('⚡', L ? 'Servicios' : 'Services', servicios.length ? FT.money(servTotal) + '/' + (L ? 'mes' : 'mo') : (L ? 'Sin registrar' : 'None yet'), "go('servicios.html')") +
       hgRow('💳', L ? 'Deudas' : 'Debts', sharedDebtsN ? sharedDebtsN + (L ? ' compartida(s)' : ' shared') : (L ? 'Sin deudas' : 'No debts'), "switchTab('deudas')") +
     '</div>' +
 
