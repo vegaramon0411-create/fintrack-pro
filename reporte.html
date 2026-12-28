@@ -12,6 +12,9 @@
 <meta name="apple-mobile-web-app-title" content="FinTrack">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-startup-image" media="(device-width:430px) and (device-height:932px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width:402px) and (device-height:874px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width:420px) and (device-height:912px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1260x2736.png">
+<link rel="apple-touch-startup-image" media="(device-width:440px) and (device-height:956px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1320x2868.png">
 <link rel="apple-touch-startup-image" media="(device-width:393px) and (device-height:852px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1179x2556.png">
 <link rel="apple-touch-startup-image" media="(device-width:428px) and (device-height:926px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1284x2778.png">
 <link rel="apple-touch-startup-image" media="(device-width:390px) and (device-height:844px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1170x2532.png">
@@ -37,7 +40,7 @@
 .rh::before{content:'';position:absolute;top:-40px;right:-40px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,.08);}
 .rh::after{content:'';position:absolute;bottom:-50px;left:30px;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.05);}
 .rh-logo{display:flex;align-items:center;gap:9px;margin-bottom:18px;position:relative;z-index:1;}
-.rh-mark{width:34px;height:34px;background:rgba(255,255,255,.2);border-radius:11px;display:grid;place-items:center;font-size:16px;}
+.rh-mark{width:34px;height:34px;border-radius:11px;overflow:hidden;box-shadow:0 0 0 1.5px rgba(255,255,255,.55);}.rh-mark img,.rf-mark img{width:100%;height:100%;display:block;}
 .rh-brand{font-size:15px;font-weight:800;}
 .rh-title{font-size:23px;font-weight:800;letter-spacing:-.5px;margin-bottom:4px;position:relative;z-index:1;}
 .rh-sub{font-size:12px;opacity:.7;position:relative;z-index:1;}
@@ -105,7 +108,7 @@
 .page-divider{text-align:center;padding:20px 0;color:var(--text3);font-size:11px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;}
 .rf{background:var(--sunk);padding:20px;text-align:center;border-top:1px solid var(--hair);}
 .rf-logo{display:flex;align-items:center;justify-content:center;gap:7px;margin-bottom:8px;}
-.rf-mark{width:26px;height:26px;background:linear-gradient(135deg,var(--g-dark),var(--g-main));border-radius:8px;display:grid;place-items:center;font-size:12px;}
+.rf-mark{width:26px;height:26px;border-radius:8px;overflow:hidden;}
 .rf-name{font-size:13px;font-weight:800;}
 .rf-text{font-size:10px;color:var(--text3);line-height:1.6;}
 .rf-links{display:flex;justify-content:center;gap:14px;margin-top:10px;}
@@ -290,7 +293,7 @@ function renderReport() {
 
   page.innerHTML =
   '<div class="report-shell">' +
-    '<div class="rh"><div class="rh-logo"><div class="rh-mark">💎</div><div class="rh-brand">FinTrack Pro</div></div>' +
+    '<div class="rh"><div class="rh-logo"><div class="rh-mark"><img src="icons/icon-192.png" alt=""></div><div class="rh-brand">FinTrack Pro</div></div>' +
       '<div class="rh-title">' + (L ? 'Tu Reporte Financiero' : 'Your Financial Report') + '</div>' +
       '<div class="rh-sub">' + (L ? 'Resumen mensual de tu salud financiera' : 'Monthly summary of your financial health') + '</div>' +
       '<div class="rh-period">📅 ' + periodLabel + ' · ' + planLabel + '</div></div>' +
@@ -330,7 +333,7 @@ function renderReport() {
       '<div class="ins-grid">' + insights.map(function (i) { return '<div class="ins ' + i.cls + '"><strong>' + i.title + '</strong>' + i.body + '</div>'; }).join('') + '</div>' +
     '</div>' +
 
-    '<div class="rf"><div class="rf-logo"><div class="rf-mark">💎</div><div class="rf-name">FinTrack Pro</div></div>' +
+    '<div class="rf"><div class="rf-logo"><div class="rf-mark"><img src="icons/icon-192.png" alt=""></div><div class="rf-name">FinTrack Pro</div></div>' +
       '<div class="rf-text">' + (L ? 'Reporte generado localmente — tus datos nunca salen de tu dispositivo.' : 'Report generated locally — your data never leaves your device.') + '</div>' +
       '<div class="rf-links"><a href="dashboard.html" class="rf-link">' + (L ? 'Ir al Dashboard' : 'Go to Dashboard') + '</a><a href="analisis.html" class="rf-link">' + (L ? 'Ver Análisis' : 'View Analysis') + '</a></div></div>' +
 
@@ -360,7 +363,7 @@ function renderReport() {
         '<div class="sum-row sum-total"><span style="opacity:.9">' + netLabel + '</span><strong style="font-size:20px;color:' + netColor + '">' + (totals.superavit >= 0 ? '+' : '-') + money(Math.abs(totals.superavit)) + '</strong></div></div>' +
     '</div>' +
 
-    '<div class="rf"><div class="rf-logo"><div class="rf-mark">💎</div><div class="rf-name">FinTrack Pro</div></div>' +
+    '<div class="rf"><div class="rf-logo"><div class="rf-mark"><img src="icons/icon-192.png" alt=""></div><div class="rf-name">FinTrack Pro</div></div>' +
       '<div class="rf-text">' + (L ? 'Tus datos son completamente privados y nunca salen de tu dispositivo.' : 'Your data is completely private and never leaves your device.') + '</div>' +
       '<div class="rf-links"><a href="https://www.etsy.com/shop/finanzone" class="rf-link">Etsy · finanzone</a><a href="mailto:finanzone@gmail.com" class="rf-link">' + (L ? 'Soporte' : 'Support') + '</a></div></div>' +
   '</div>';

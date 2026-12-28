@@ -2,7 +2,7 @@
   "name": "FinTrack Pro",
   "short_name": "FinTrack",
   "description": "Tu dinero, claro y en un solo lugar.",
-  "start_url": "/login.html",
+  "start_url": "/dashboard.html",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
