@@ -8247,17 +8247,18 @@ window.addExtraCredits = FT.addExtraCredits;
 
 /* ── Pantalla de carga + app instalable (dic-2026, logo Opcion 3) ──
    Todo verde con el nombre en blanco; el subrayado se dibuja y sube, y se difumina hacia la app.
-   Solo al abrir la app instalada DESDE CERO (una vez por sesion): al volver de otra app o cambiar de pagina no sale.
+   Sale al abrir la app o la pagina por primera vez en la sesion y al refrescar; al cambiar de pantalla o volver de otra app no sale.
    Dura lo que la animacion (MIN) y se queda hasta que la pagina este lista (carga + letras), con tope MAX.
    El logo mide 64.6% del ancho y va centrado, IGUAL que las imagenes de arranque de iOS (tools/make-splash.js):
    asi el paso de la imagen a esta pantalla no se mueve. La imagen lleva solo el nombre; aqui se dibuja el subrayado. */
 FT.showSplash = function (force) {
   try {
     if (document.getElementById('ft-splash')) return;
-    var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
-    if (!force && !standalone) return;
     var MIN = 1350, MAX = 2600, FADE = 350, now = Date.now(), t0 = now, resumed = false;
     if (!force) {
+      // Al REFRESCAR la pagina empieza de nuevo; entrar por primera vez en la sesion (app o navegador) tambien la muestra.
+      var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      if (nav && nav.type === 'reload') { sessionStorage.removeItem('ft_splash_done'); sessionStorage.removeItem('ft_splash_t0'); }
       if (sessionStorage.getItem('ft_splash_done')) return;
       var prev = parseInt(sessionStorage.getItem('ft_splash_t0'), 10);
       if (prev) { if (now - prev >= MAX) { sessionStorage.setItem('ft_splash_done', '1'); return; } t0 = prev; resumed = true; }
