@@ -948,7 +948,7 @@ async function processAIFile(file, forcedMediaType, csvText) {
       reqMediaType = 'application/pdf';
     }
 
-    var res = await fetch('/api/scan', {
+    var res = await FT.apiFetch('/api/scan', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ image: reqImage, mediaType: reqMediaType, prompt: isCSVText ? basePrompt + '\n\nHere is the CSV content:\n```\n' + reqCsv + '\n```' : basePrompt, isTextOnly: isCSVText, csvContent: reqCsv })
     });
@@ -968,7 +968,7 @@ async function processAIFile(file, forcedMediaType, csvText) {
           ? 'List all transactions from this CSV. For each row, respond with just: DATE|DESCRIPTION|AMOUNT\nOne per line. Use negative amounts for expenses.\n\nCSV:\n' + csvText.slice(0, 4000)
           : 'List all transactions visible in this image. For each one: DATE|DESCRIPTION|AMOUNT\nOne per line. Negative = expense.';
         try {
-          var res2 = await fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: isCSVText ? null : reqImage, mediaType: isCSVText ? null : (reqMediaType || 'image/jpeg'), prompt: simplePrompt, isTextOnly: isCSVText, csvContent: isCSVText ? csvText.slice(0, 4000) : null }) });
+          var res2 = await FT.apiFetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: isCSVText ? null : reqImage, mediaType: isCSVText ? null : (reqMediaType || 'image/jpeg'), prompt: simplePrompt, isTextOnly: isCSVText, csvContent: isCSVText ? csvText.slice(0, 4000) : null }) });
           var data2 = await res2.json();
           var raw2 = (data2.raw || data2.result || '').toString();
           rows = raw2.split('\n').filter(function (l) { return l.indexOf('|') > -1; }).map(function (l) {

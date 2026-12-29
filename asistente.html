@@ -179,7 +179,7 @@ async function sendMessage(text) {
     var histForApi = FT.chatHistory().filter(function (m) { return m.role === 'user' || m.role === 'assistant'; }).slice(-16)
       .map(function (m) { return { role: m.role, content: m.text }; });
 
-    var res = await fetch('/api/chat', {
+    var res = await FT.apiFetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

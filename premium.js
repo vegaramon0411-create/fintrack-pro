@@ -5203,6 +5203,43 @@ FT.checkAccess = function (email) {
 };
 
 /* ─────────────────────────────────────────────────────────────────────────
+   Llave de sesion para /api/chat y /api/scan (ver api/_guard.js).
+   Se pide al iniciar sesion con Google y se manda en cada llamada a la IA.
+   ───────────────────────────────────────────────────────────────────────── */
+FT.sessionStart = function (proof) {
+  // proof: { credential } o { accessToken }. Nunca falla: sin llave la app sigue (modo antiguo del servidor).
+  var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 7000);
+  return fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(proof || {}), signal: ctl ? ctl.signal : undefined })
+    .then(function (r) { clearTimeout(tm); return r.ok ? r.json() : null; })
+    .then(function (j) { if (j && j.token) { try { localStorage.setItem('ft_session', JSON.stringify({ token: j.token, exp: j.exp, plan: j.plan })); } catch (e) {} return true; } return false; })
+    .catch(function () { clearTimeout(tm); return false; });
+};
+FT.sessionToken = function () {
+  try { var s = JSON.parse(localStorage.getItem('ft_session') || 'null'); return s && s.token && s.exp > Date.now() ? s.token : ''; } catch (e) { return ''; }
+};
+/** fetch hacia /api/* con la llave; si el servidor la rechaza, ofrece renovar la sesion. */
+FT.apiFetch = function (url, init) {
+  init = init || {};
+  var h = {}; Object.keys(init.headers || {}).forEach(function (k) { h[k] = init.headers[k]; });
+  var tok = FT.sessionToken(); if (tok) h.Authorization = 'Bearer ' + tok;
+  init.headers = h;
+  return fetch(url, init).then(function (res) {
+    if (res && (res.status === 401 || res.status === 403)) FT.sessionLost();
+    else if (res && res.status === 429) { var es = FT.lang === 'es'; FT.toast(es ? 'Llegaste al límite de hoy. Mañana se renueva.' : "You've reached today's limit. It resets tomorrow.", { icon: '⏳', ms: 4500 }); }
+    return res;
+  });
+};
+FT.sessionLost = function () {
+  if (FT._sessLostShown) return; FT._sessLostShown = true;
+  var es = FT.lang === 'es';
+  FT.sheet({
+    title: es ? 'Renueva tu sesión' : 'Renew your session',
+    html: '<p style="font-size:14px;line-height:1.5;color:var(--text2,#555);margin:0">' + (es ? 'Por seguridad, para usar la IA hay que volver a entrar con Google. Tus datos no se tocan.' : 'For security, using the AI needs a fresh Google sign-in. Your data stays as is.') + '</p>',
+    actions: [{ label: es ? 'Entrar con Google' : 'Sign in with Google', primary: true, onClick: function () { location.href = 'login.html?renew=1'; } }, { label: es ? 'Ahora no' : 'Not now', onClick: function () { FT._sessLostShown = false; } }]
+  });
+};
+
+/* ─────────────────────────────────────────────────────────────────────────
    7 · CRÉDITOS IA
    ───────────────────────────────────────────────────────────────────────── */
 FT.getCredits = function () {
@@ -8027,7 +8064,7 @@ FT._bcAsk = function (b64) {
     '5) En name NUNCA pongas números de cuenta o tarjeta ni el nombre de una persona; usa solo el banco o el producto (por ejemplo "Cuenta de nómina" o "Savings"). ' +
     '6) Ignora movimientos y anuncios. Si no es una pantalla de banco o no se ven saldos, devuelve {"accounts":[]}. Hoy es ' + FT.todayISO() + '.';
   var ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 45000);
-  return fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: b64, mediaType: 'image/jpeg', prompt: prompt }), signal: ctl ? ctl.signal : undefined })
+  return FT.apiFetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: b64, mediaType: 'image/jpeg', prompt: prompt }), signal: ctl ? ctl.signal : undefined })
     .then(function (r) { clearTimeout(tm); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }, function (e) { clearTimeout(tm); throw e; })
     .then(function (d) { var rows = FT._bcParse(d && d.result); if (!rows.length && d && d.raw) { try { rows = FT._bcParse(JSON.parse(String(d.raw).replace(/```json|```/g, '').trim())); } catch (e) {} } return rows; });
 };

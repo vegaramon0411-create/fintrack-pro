@@ -14,26 +14,33 @@
 // Regla clave: un PDF se manda como bloque  type:'document'  (NUNCA 'image').
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { guard, clip } from './_guard.js';
+
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
 // Extracción de recibos/estados de cuenta: tarea de clasificación de alto volumen
 // con tope de créditos → Haiku 4.5 (rápido y barato). Cambiar aquí si se quiere
 // más precisión a mayor costo.
 const MODEL = 'claude-haiku-4-5';
+const CAP_PREMIUM = 80;       // lecturas por persona y por dia
+const CAP_FREE = 10;
+const MAX_B64 = 9000000;      // ~6.5 MB de archivo
+const MAX_TEXT = 60000;
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
-  if (req.method === 'OPTIONS') return res.status(200).end();
+  // Solo mismo origen (la app llama a su propio /api): no se abre CORS a otros sitios.
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return res.status(500).json({ error: 'API key not configured' });
 
+  const g = await guard(req, { bucket: 'scan', needPremium: false, capPremium: CAP_PREMIUM, capFree: CAP_FREE });
+  if (!g.ok) return res.status(g.status).json({ error: g.error });
+
   try {
-    const { image, mediaType, prompt, isTextOnly, csvContent } = req.body || {};
+    const { image, mediaType, isTextOnly } = req.body || {};
+    const prompt = req.body && req.body.prompt ? clip(req.body.prompt, MAX_TEXT) : '';
+    const csvContent = req.body && req.body.csvContent ? clip(req.body.csvContent, MAX_TEXT) : '';
     const today = new Date().toISOString().split('T')[0];
 
     let messages, maxTokens;
@@ -51,6 +58,7 @@ export default async function handler(req, res) {
 
       // base64 limpio: sin prefijo "data:...;base64," y sin saltos de línea
       const b64 = String(image).replace(/^data:[^,]+,/, '').replace(/\s+/g, '');
+      if (b64.length > MAX_B64) return res.status(413).json({ error: 'file_too_large' });
       const isPdf = mediaType === 'application/pdf';
 
       const fileBlock = {
