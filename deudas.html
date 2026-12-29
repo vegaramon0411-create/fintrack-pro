@@ -155,7 +155,6 @@ function render() {
   var debts = FT.debts();
   if (!debts.length) {
     document.getElementById('root').innerHTML =
-      '<div class="ft-section-head"><h3>' + (es() ? 'Deudas' : 'Debts') + '</h3></div>' +
       '<div class="dt-empty"><div class="e">💳</div><div style="font-weight:800;margin-bottom:6px">' + (es() ? 'Sin deudas registradas' : 'No debts recorded') + '</div>' +
       '<div style="font-size:12.5px;color:var(--text3);margin-bottom:18px">' + (es() ? 'Agrega una para hacer seguimiento de tu progreso' : 'Add one to track your progress') + '</div>' +
       '<button class="ft-btn ft-btn-primary tap" style="max-width:220px;margin:0 auto" onclick="openTypePicker()">＋ ' + (es() ? 'Nueva deuda' : 'New debt') + '</button></div>';
@@ -173,7 +172,7 @@ function render() {
 
   var cards = debts.map(function (d) { return debtCardHTML(d); }).join('');
   document.getElementById('root').innerHTML =
-    '<div class="ft-section-head"><h3>' + (es() ? 'Deudas' : 'Debts') + '</h3></div>' + sum + cards;
+    sum + cards;
   requestAnimationFrame(function () { var f = document.getElementById('dtSumFill'); if (f) f.style.width = paidPct + '%'; });
   document.querySelectorAll('[data-open]').forEach(function (el) { el.onclick = function () { openDetail(el.getAttribute('data-open')); }; });
   document.querySelectorAll('[data-abonar]').forEach(function (el) { el.onclick = function (e) { e.stopPropagation(); openAbonar(el.getAttribute('data-abonar')); }; });
