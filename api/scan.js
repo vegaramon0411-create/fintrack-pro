@@ -14,7 +14,7 @@
 // Regla clave: un PDF se manda como bloque  type:'document'  (NUNCA 'image').
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { guard, clip } from './_guard.js';
+import { guard } from './_guard.js';
 
 const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
@@ -25,7 +25,7 @@ const MODEL = 'claude-haiku-4-5';
 const CAP_PREMIUM = 80;       // lecturas por persona y por dia
 const CAP_FREE = 10;
 const MAX_B64 = 9000000;      // ~6.5 MB de archivo
-const MAX_TEXT = 60000;
+const MAX_TEXT = 200000;      // mas que esto se rechaza (no se recorta en silencio)
 
 export default async function handler(req, res) {
   // Solo mismo origen (la app llama a su propio /api): no se abre CORS a otros sitios.
@@ -39,8 +39,10 @@ export default async function handler(req, res) {
 
   try {
     const { image, mediaType, isTextOnly } = req.body || {};
-    const prompt = req.body && req.body.prompt ? clip(req.body.prompt, MAX_TEXT) : '';
-    const csvContent = req.body && req.body.csvContent ? clip(req.body.csvContent, MAX_TEXT) : '';
+    const b = req.body || {};
+    if (String(b.prompt || '').length > MAX_TEXT || String(b.csvContent || '').length > MAX_TEXT) return res.status(413).json({ error: 'text_too_large' });
+    const prompt = b.prompt ? String(b.prompt) : '';
+    const csvContent = b.csvContent ? String(b.csvContent) : '';
     const today = new Date().toISOString().split('T')[0];
 
     let messages, maxTokens;

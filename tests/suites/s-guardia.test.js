@@ -31,10 +31,10 @@ module.exports = async function (t, lib) {
   var envBak = {}; ['FT_SESSION_SECRET', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'ANTHROPIC_API_KEY'].forEach(function (k) { envBak[k] = process.env[k]; delete process.env[k]; });
   process.env.ANTHROPIC_API_KEY = 'sk-test';
   try {
-    // ── modo antiguo: sin secreto no se rompe nada ──
+    // ── sin configurar: falla cerrado ──
     var r0 = resMock();
     await C.default({ method: 'POST', headers: {}, body: { messages: [{ role: 'user', content: 'hola' }], context: 'x' } }, r0);
-    t.check('sin secreto configurado el chat sigue funcionando (modo antiguo)', r0.code === 200 && r0.body.reply === 'hola', JSON.stringify(r0.body));
+    t.check('sin secreto configurado el chat responde 503 (no queda abierto)', r0.code === 503 && r0.body.error === 'not_configured', JSON.stringify(r0.body));
     var rs = resMock(); await S.default({ method: 'POST', body: { credential: 'X' } }, rs);
     t.check('/api/session responde 503 mientras no esta configurado', rs.code === 503);
 
@@ -64,7 +64,6 @@ module.exports = async function (t, lib) {
     t.check('session: solo acepta POST', g1.code === 405);
 
     // ── chat: llave obligatoria, Premium, tope ──
-    store = false;
     var hdr = function (tk) { return { authorization: 'Bearer ' + tk }; };
     var body = { messages: [{ role: 'user', content: 'me compro esto?' }], context: 'ctx' };
     var n1 = resMock(); await C.default({ method: 'POST', headers: {}, body: body }, n1);
@@ -73,8 +72,12 @@ module.exports = async function (t, lib) {
     t.check('chat: llave de plan gratis -> 403 premium_required', n2.code === 403 && n2.body.error === 'premium_required');
     calls.length = 0;
     var n3 = resMock(); await C.default({ method: 'POST', headers: hdr(G.makeToken('p@x.com', 'premium', Date.now() + 60000)), body: body }, n3);
-    t.check('chat: llave Premium sin almacen -> pasa', n3.code === 200 && n3.body.reply === 'hola');
+    t.check('chat: llave Premium pero sin almacen del tope -> 503 (falla cerrado)', n3.code === 503 && n3.body.error === 'store_unavailable');
     t.check('chat: ya no abre CORS a cualquier sitio', !n3.headers['Access-Control-Allow-Origin']);
+    store = true; process.env.KV_REST_API_URL = 'https://kv.example'; process.env.KV_REST_API_TOKEN = 'kvtok'; store = false;
+    var n4 = resMock(); await C.default({ method: 'POST', headers: hdr(G.makeToken('p@x.com', 'premium', Date.now() + 60000)), body: body }, n4);
+    t.check('chat: si el almacen falla -> 503, no deja pasar', n4.code === 503);
+    delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
 
     store = true; process.env.KV_REST_API_URL = 'https://kv.example'; process.env.KV_REST_API_TOKEN = 'kvtok';
     counter = 0; calls.length = 0;
@@ -90,7 +93,7 @@ module.exports = async function (t, lib) {
     t.check('al frenar no se llamo a la IA (41 pasos, 40 llamadas)', anth === 40, anth);
 
     // ── modelo segun el tipo y recortes ──
-    store = false; delete process.env.KV_REST_API_URL; calls.length = 0;
+    store = true; process.env.KV_REST_API_URL = 'https://kv.example'; process.env.KV_REST_API_TOKEN = 'kvtok'; counter = 0; calls.length = 0;
     var big = { messages: [{ role: 'user', content: 'a'.repeat(9000) }], context: 'c'.repeat(50000), kind: 'log' };
     await C.default({ method: 'POST', headers: hdr(pt), body: big }, resMock());
     var sent = JSON.parse(calls.filter(function (x) { return /anthropic/.test(x.u); })[0].body);
@@ -104,12 +107,14 @@ module.exports = async function (t, lib) {
     t.check('una imagen enorme se rechaza con 413', bigImg.code === 413);
 
     // ── scan: cualquier plan, tope menor para gratis ──
-    store = true; process.env.KV_REST_API_URL = 'https://kv.example'; counter = 0;
+    counter = 0;
     var ft = G.makeToken('gratis@x.com', 'free', Date.now() + 60000), sres;
     for (var j = 0; j < 10; j++) { sres = resMock(); await SC.default({ method: 'POST', headers: hdr(ft), body: { isTextOnly: true, prompt: 'x', csvContent: 'a,b' } }, sres); }
     t.check('scan: gratis puede leer (10 al dia)', sres.code === 200);
     var s11 = resMock(); await SC.default({ method: 'POST', headers: hdr(ft), body: { isTextOnly: true, prompt: 'x' } }, s11);
     t.check('scan: la lectura 11 de un plan gratis se frena', s11.code === 429);
+    var big2 = resMock(); await SC.default({ method: 'POST', headers: hdr(G.makeToken('otro@x.com', 'premium', Date.now() + 60000)), body: { isTextOnly: true, csvContent: 'a'.repeat(200001) } }, big2);
+    t.check('scan: un CSV enorme se rechaza (413), no se recorta en silencio', big2.code === 413);
     var s0 = resMock(); await SC.default({ method: 'POST', headers: {}, body: { isTextOnly: true, prompt: 'x' } }, s0);
     t.check('scan: sin llave -> 401', s0.code === 401);
   } finally {
@@ -129,6 +134,8 @@ module.exports = async function (t, lib) {
   t.check('una llave vencida no se manda', !seen[1].init.headers.Authorization);
   w.__st = 401; await w.FT.apiFetch('/api/chat', {});
   t.check('ante un 401 se ofrece renovar la sesion', /Renueva tu sesión/.test(w.document.body.textContent) && /Entrar con Google/.test(w.document.body.textContent));
+  var upg = 0; w.FT.showUpgradeModal = function () { upg++; }; w.__st = 403; await w.FT.apiFetch('/api/chat', {});
+  t.check('ante un 403 (plan) se ofrece Premium, no renovar sesion', upg === 1);
   var go = Array.from(w.document.querySelectorAll('button')).filter(function (b) { return /Entrar con Google/.test(b.textContent); })[0];
   t.check('el boton lleva a login.html?renew=1', !!go);
   w.__st = 429; await w.FT.apiFetch('/api/chat', {});

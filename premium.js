@@ -5224,7 +5224,8 @@ FT.apiFetch = function (url, init) {
   var tok = FT.sessionToken(); if (tok) h.Authorization = 'Bearer ' + tok;
   init.headers = h;
   return fetch(url, init).then(function (res) {
-    if (res && (res.status === 401 || res.status === 403)) FT.sessionLost();
+    if (res && res.status === 401) FT.sessionLost();
+    else if (res && res.status === 403) { if (FT.showUpgradeModal) FT.showUpgradeModal(); }
     else if (res && res.status === 429) { var es = FT.lang === 'es'; FT.toast(es ? 'Llegaste al límite de hoy. Mañana se renueva.' : "You've reached today's limit. It resets tomorrow.", { icon: '⏳', ms: 4500 }); }
     return res;
   });

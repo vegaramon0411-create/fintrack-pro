@@ -12,16 +12,14 @@
 //   FT_SESSION_SECRET            texto largo y secreto para firmar las llaves
 //   KV_REST_API_URL / KV_REST_API_TOKEN   (o UPSTASH_REDIS_REST_URL / _TOKEN)
 //
-// Mientras NO exista FT_SESSION_SECRET la guardia queda en "modo antiguo"
-// (deja pasar todo, como antes) para que publicar este codigo no rompa la app
-// antes de configurar Vercel. Cuando el secreto existe, la llave es obligatoria.
-// Sin almacen (Upstash) la llave se exige pero no hay tope diario.
+// Falla CERRADO: sin FT_SESSION_SECRET o sin almacen (Upstash) la IA responde
+// 503 en vez de quedar abierta. Configurar Vercel ANTES de publicar este codigo.
 // ─────────────────────────────────────────────────────────────────────────────
 import crypto from 'node:crypto';
 
 export const GAS_URL = 'https://script.google.com/macros/s/AKfycbwITyU4qld-IOEVKyLU9XHI46T8g_LjJaNp3nlQgler8-nMeIlztMmG_lZMVMm9cBkP/exec';
 export const GOOGLE_CLIENT_ID = '12848791271-7v9r1afka2bq3e86n1sas4g6usq846o8.apps.googleusercontent.com';
-export const TOKEN_DAYS = 30;
+export const TOKEN_DAYS = 14; // el plan queda fijo en la llave: asi un cambio en la hoja de accesos tarda max 14 dias
 
 function b64u(buf) { return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 function unb64u(s) { return Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64'); }
@@ -87,7 +85,7 @@ export async function bump(bucket, email) {
  *   opts.capPremium / opts.capFree   tope por dia
  */
 export async function guard(req, opts) {
-  if (!secretOn()) return { ok: true, legacy: true, email: '', plan: 'premium' };
+  if (!secretOn()) { console.error('guard: falta FT_SESSION_SECRET'); return { ok: false, status: 503, error: 'not_configured' }; }
   const h = String((req.headers && (req.headers.authorization || req.headers.Authorization)) || '');
   const s = readToken(h.replace(/^Bearer\s+/i, '').trim());
   if (!s) return { ok: false, status: 401, error: 'session_required' };
@@ -95,7 +93,8 @@ export async function guard(req, opts) {
   const cap = s.plan === 'premium' ? opts.capPremium : opts.capFree;
   if (cap != null) {
     const n = await bump(opts.bucket, s.email);
-    if (n != null && n > cap) return { ok: false, status: 429, error: 'daily_limit' };
+    if (n == null) { console.error('guard: el almacen del tope diario no responde o no esta configurado'); return { ok: false, status: 503, error: 'store_unavailable' }; }
+    if (n > cap) return { ok: false, status: 429, error: 'daily_limit' };
   }
   return { ok: true, email: s.email, plan: s.plan };
 }
