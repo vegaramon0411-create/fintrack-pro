@@ -19,10 +19,12 @@ module.exports = async function (t, lib) {
   t.check('y se quita sin pasar del tope', !d.getElementById('ft-splash'));
   w.FT.showSplash();
   t.check('no vuelve a salir en la misma sesion (volver de otra app)', !d.getElementById('ft-splash'));
-  // solo con la app instalada y desde cero
+  // entrar por primera vez (navegador incluido) la muestra; refrescar tambien
   w.sessionStorage.clear();
-  Object.defineProperty(w.navigator, 'standalone', { value: false, configurable: true });
   w.FT.showSplash();
-  t.check('en el navegador normal no sale', !d.getElementById('ft-splash'));
+  t.check('al entrar por primera vez en la sesion sale (tambien en el navegador)', !!d.getElementById('ft-splash'));
+  await lib.sleep(3000);
+  w.FT.showSplash();
+  t.check('al cambiar de pantalla despues no vuelve a salir', !d.getElementById('ft-splash'));
   r.close && r.close();
 };
