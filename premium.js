@@ -7890,16 +7890,18 @@ FT._bcParse = function (result) {
 };
 /** Quita las filas que son el TOTAL de un grupo ("Banking · 4  $15,021.99" = suma de las 4 cuentas de abajo).
  *  Contarlas duplicaria el dinero. Una fila se quita si su saldo es la suma de 2 o mas filas
- *  de efectivo/cuenta/ahorro/inversion (sin tarjetas) Y la suma no es redonda o son 3+ filas (para no confundir dos
- *  cuentas redondas legitimas, como 100 = 50 + 50). Devuelve las filas buenas; .dropped trae las quitadas. */
+ *  de efectivo/cuenta/ahorro/inversion (sin tarjetas) que salen DESPUES de ella, y la cifra tiene centavos (asi no se
+ *  confunden cuentas redondas legitimas, como 100 = 50 + 50). Devuelve las filas buenas; .dropped trae las quitadas
+ *  completas para poder restaurarlas. */
 FT._bcDropTotals = function (rows) {
   rows = rows || [];
   var OKT = { cuenta: 1, ahorro: 1, libre: 1, emerg: 1, inversion: 1, efectivo: 1 };
-  var cand = []; rows.forEach(function (r, i) { if (OKT[r.t] && !r.p && r.a > 0 && cand.length < 14) cand.push(i); });
+  var cand = []; rows.forEach(function (r, i) { if (OKT[r.t] && !r.p && r.a > 0 && cand.length < 10) cand.push(i); });
   var drop = {}, n = cand.length;
   cand.forEach(function (ci) {
     var c = rows[ci]; if (drop[ci]) return;
-    var others = cand.filter(function (j) { return j !== ci && !drop[j] && rows[j].a < c.a + 0.03; });
+    // un total de grupo es un encabezado: las cuentas que suma salen DESPUES de el en la captura, y ninguna es mayor que el
+    var others = cand.filter(function (j) { return j > ci && !drop[j] && rows[j].a <= c.a + 0.03; });
     var m = others.length; if (m < 2 || m > 13) return;
     var hit = false;
     for (var mask = 1; mask < (1 << m) && !hit; mask++) {
@@ -7907,13 +7909,13 @@ FT._bcDropTotals = function (rows) {
       for (var b = 0; b < m; b++) if (mask & (1 << b)) { cnt++; sum += rows[others[b]].a; }
       if (cnt < 2) continue;
       var diff = Math.abs(sum - c.a), cents = Math.round(c.a * 100) % 100 !== 0;
-      // 3+ filas: se permite hasta 0.4% de diferencia (un centavo de redondeo o una cifra mal leida); 2 filas: exacto y con centavos
-      if ((cnt >= 3 && diff <= Math.max(0.03, c.a * 0.004)) || (cents && diff <= 0.03)) hit = true;
+      // 3+ filas: exacto, o hasta 0.15% si la cifra tiene centavos (redondeo o una cifra mal leida); 2 filas: exacto y con centavos
+      if ((cnt >= 3 && (diff <= 0.03 || (cents && m <= 6 && diff <= c.a * 0.0015))) || (cents && diff <= 0.03)) hit = true;
     }
     if (hit) drop[ci] = 1;
   });
   var out = rows.filter(function (r, i) { return !drop[i]; });
-  out.dropped = rows.filter(function (r, i) { return drop[i]; }).map(function (r) { return { n: r.n, a: r.a }; });
+  out.dropped = rows.filter(function (r, i) { return drop[i]; });
   return out;
 };
 /** Une las lecturas de varias fotos. Si una cuenta sale en dos fotos se queda la mas detallada
@@ -8036,7 +8038,7 @@ FT.balanceCapture = function (onDone, opts) {
   function reviewHtml() {
     if (!st.rows.length && st.had) return '<div class="bc-card bc-tip">' + (es ? 'Quitaste todas las filas. Prueba con otra captura, o cierra y escribe tus saldos a mano.' : 'You removed every row. Try another screenshot, or close and type your balances by hand.') + '</div>';
     if (!st.rows.length) return '<div class="bc-card bc-tip">' + (es ? 'No pude leer saldos en esa imagen. Prueba con otra captura donde se vean tus cuentas con su saldo.' : 'I could not read balances in that image. Try another screenshot that shows your accounts and their balance.') + '</div>';
-    var dropTip = (st.dropped && st.dropped.length) ? '<div class="bc-card bc-tip">🧮 ' + (es ? 'Quité <b>' + st.dropped.map(function (d) { return _escH(d.n) + ' (' + FT.money(d.a, { cents: true }) + ')'; }).join(', ') + '</b>: es la <b>suma</b> de tus cuentas de abajo. Si la contara también, tu dinero saldría duplicado.' : 'I removed <b>' + st.dropped.map(function (d) { return _escH(d.n) + ' (' + FT.money(d.a, { cents: true }) + ')'; }).join(', ') + '</b>: it is the <b>sum</b> of the accounts below it. Counting it too would double your money.') + '</div>' : '';
+    var dropTip = (st.dropped && st.dropped.length) ? '<div class="bc-card bc-tip">🧮 ' + (es ? 'Quité <b>' + st.dropped.map(function (d) { return _escH(d.n) + ' (' + FT.money(d.a, { cents: true }) + ')'; }).join(', ') + '</b>: es la <b>suma</b> de tus cuentas de abajo. Si la contara también, tu dinero saldría duplicado. <button type="button" data-restore="1" style="border:none;background:none;padding:0;font:inherit;font-weight:800;color:var(--g-main);text-decoration:underline;cursor:pointer">Es una cuenta real, ponerla</button>' : 'I removed <b>' + st.dropped.map(function (d) { return _escH(d.n) + ' (' + FT.money(d.a, { cents: true }) + ')'; }).join(', ') + '</b>: it is the <b>sum</b> of the accounts below it. Counting it too would double your money. <button type="button" data-restore="1" style="border:none;background:none;padding:0;font:inherit;font-weight:800;color:var(--g-main);text-decoration:underline;cursor:pointer">It is a real account, add it</button>') + '</div>' : '';
     var bads = {}; st.rows.forEach(function (r) { if (r.bad && r.p) bads[r.p] = 1; });
     var badNames = Object.keys(bads), anyJ = st.rows.some(function (r) { return r.j; });
     var hgc = FT.hogar(), conn = !!(hgc.connected && !hgc.manuallyLeft), pnm = hgc.partnerName || (es ? 'tu pareja' : 'your partner');
@@ -8094,6 +8096,8 @@ FT.balanceCapture = function (onDone, opts) {
         };
         body.onchange = function (e) { var kk = e.target.getAttribute && e.target.getAttribute('data-k'); if (/^(t|j|jd|jr)$/.test(kk || '')) { body.oninput(e); if (kk === 'j' || kk === 'jd' || kk === 't') showReview(); } };
         body.onclick = function (e) {
+          var rs = e.target.closest && e.target.closest('[data-restore]');
+          if (rs) { (st.dropped || []).forEach(function (r) { st.rows.unshift({ id: ++st.seq + 1000, t: r.t, n: r.n, a: r.a, j: !!r.j, p: r.p || '', g: r.g || '', bad: false, dn: false }); }); st.dropped = []; showReview(); return; }
           var b = e.target.closest && e.target.closest('[data-rm]'); if (!b) return;
           var id = +b.getAttribute('data-rm'); st.rows = st.rows.filter(function (r) { return r.id !== id; }); showReview();
         };

@@ -22,6 +22,14 @@ module.exports = async function (t, lib) {
   // las tarjetas no cuentan para la suma
   var out5 = FT._bcDropTotals([R('Cheques', 1000.5), R('Tarjeta A', 400, 'tarjeta'), R('Tarjeta B', 600.5, 'tarjeta')]);
   t.check('tarjetas no forman un total', out5.length === 3);
+  // falso positivo que encontro la revision: cheques 5000 y tres cuentas 2000+1990+1005=4995 NO es un total
+  var o6 = FT._bcDropTotals([R('Cheques', 5000), R('A', 2000), R('B', 1990), R('C', 1005)]);
+  t.check('cuentas reales cercanas a una suma NO se borran', o6.length === 4 && o6.dropped.length === 0);
+  // con muchas cuentas al azar nunca se borra una real si el que 'suma' sale ANTES de sus sumandos
+  var o7 = FT._bcDropTotals([R('A', 20.22), R('B', 5028.79, 'ahorro'), R('C', 233.85), R('D', 9739.13, 'ahorro'), R('Total raro', 15022.0)]);
+  t.check('un total que sale al final (no encabezado) no se toca', o7.length === 5 && o7.dropped.length === 0);
+  // las filas quitadas se guardan completas para poder restaurarlas
+  t.check('lo quitado trae la fila completa', out.dropped[0].t === 'cuenta' && out.dropped[0].a === 15021.99);
   // por la via completa de la mezcla
   var m = FT._bcMerge([[{ t: 'cuenta', n: 'Banking', a: 15022, g: 'banking' }, { t: 'cuenta', n: 'A', a: 20.22, g: 'a' }, { t: 'ahorro', n: 'B', a: 5028.79, g: 'b' }, { t: 'cuenta', n: 'C', a: 233.85, g: 'c' }, { t: 'ahorro', n: 'D', a: 9739.13, g: 'd' }]]);
   t.check('_bcMerge tambien lo quita', m.length === 4 && m.dropped && m.dropped.length === 1);
