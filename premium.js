@@ -2731,7 +2731,7 @@ FT.openCheque = function (o) {
         var m = FT.numMoney(inp.value) || 0, hogarAmt = m * totH / 100, persAmt = m - hogarAmt, savPct = u.savingsPct != null ? u.savingsPct : 20;
         body.querySelector('#cPrev').innerHTML = m > 0
           ? (es ? 'Se reparte: ' : 'Split: ') + '<b>🏠 ' + FT.money(hogarAmt) + '</b> ' + (es ? 'hogar · ' : 'household · ') + '<b>👤 ' + FT.money(persAmt) + '</b> ' + (es ? 'personal' : 'personal') +
-            (st.tipo === 'nuevo' ? '<br>' + (es ? 'De tu parte personal, ' : 'Of your personal share, ') + '<b>' + FT.money(Math.round(persAmt * savPct / 100)) + '</b> (' + savPct + '%) ' + (es ? 'a Ahorro libre — «págate primero».' : 'to Free savings — "pay yourself first".') : '')
+            (st.tipo === 'nuevo' ? '<br>' + (es ? 'De tu parte personal, ' : 'Of your personal share, ') + '<b>' + FT.money(Math.round(persAmt * savPct / 100)) + '</b> (' + savPct + '%) ' + (es ? 'a ' + _escH(FT.savingsDestInfo((FT.user() || {}).savingsDest).n) + ' — «págate primero».' : 'to ' + _escH(FT.savingsDestInfo((FT.user() || {}).savingsDest).n) + ' — "pay yourself first".') : '')
           : '';
       }
       prev();
