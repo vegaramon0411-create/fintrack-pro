@@ -7888,6 +7888,36 @@ FT._bcParse = function (result) {
   });
   return out.slice(0, 60);
 };
+/** Quita las filas que son el TOTAL de un grupo ("Banking · 4  $15,021.99" = suma de las 4 cuentas de abajo).
+ *  Contarlas duplicaria el dinero. Una fila se quita si su saldo es la suma de 2 o mas filas
+ *  de efectivo/cuenta/ahorro/inversion (sin tarjetas) que salen DESPUES de ella, y la cifra tiene centavos (asi no se
+ *  confunden cuentas redondas legitimas, como 100 = 50 + 50). Devuelve las filas buenas; .dropped trae las quitadas
+ *  completas para poder restaurarlas. */
+FT._bcDropTotals = function (rows) {
+  rows = rows || [];
+  var OKT = { cuenta: 1, ahorro: 1, libre: 1, emerg: 1, inversion: 1, efectivo: 1 };
+  var cand = []; rows.forEach(function (r, i) { if (OKT[r.t] && !r.p && r.a > 0 && cand.length < 10) cand.push(i); });
+  var drop = {}, n = cand.length;
+  cand.forEach(function (ci) {
+    var c = rows[ci]; if (drop[ci]) return;
+    // un total de grupo es un encabezado: las cuentas que suma salen DESPUES de el en la captura, y ninguna es mayor que el
+    var others = cand.filter(function (j) { return j > ci && !drop[j] && rows[j].a <= c.a + 0.03; });
+    var m = others.length; if (m < 2 || m > 13) return;
+    var hit = false;
+    for (var mask = 1; mask < (1 << m) && !hit; mask++) {
+      var cnt = 0, sum = 0;
+      for (var b = 0; b < m; b++) if (mask & (1 << b)) { cnt++; sum += rows[others[b]].a; }
+      if (cnt < 2) continue;
+      var diff = Math.abs(sum - c.a), cents = Math.round(c.a * 100) % 100 !== 0;
+      // 3+ filas: exacto, o hasta 0.15% si la cifra tiene centavos (redondeo o una cifra mal leida); 2 filas: exacto y con centavos
+      if ((cnt >= 3 && (diff <= 0.03 || (cents && m <= 6 && diff <= c.a * 0.0015))) || (cents && diff <= 0.03)) hit = true;
+    }
+    if (hit) drop[ci] = 1;
+  });
+  var out = rows.filter(function (r, i) { return !drop[i]; });
+  out.dropped = rows.filter(function (r, i) { return drop[i]; });
+  return out;
+};
 /** Une las lecturas de varias fotos. Si una cuenta sale en dos fotos se queda la mas detallada
  *  (la que trae sus vaults), nunca las dos. */
 FT._bcMerge = function (lists) {
@@ -7921,7 +7951,8 @@ FT._bcMerge = function (lists) {
       }
     });
   });
-  return groups.reduce(function (a, g) { return a.concat(g); }, []).slice(0, 80);
+  var merged = FT._bcDropTotals(groups.reduce(function (a, g) { return a.concat(g); }, []).slice(0, 80));
+  return merged;
 };
 /** Lee y reduce la imagen (max 1100 px) -> base64 JPEG sin prefijo. Se puede reemplazar en pruebas.
  *  Usa un URL temporal (no copia la foto entera a texto) y se rinde a los 25 s en vez de quedarse colgada. */
@@ -7950,7 +7981,7 @@ FT._bcAsk = function (b64) {
   var prompt = 'Lee esta captura de pantalla de una app de banco. Devuelve SOLO un objeto JSON crudo (sin markdown ni explicación): ' +
     '{"accounts":[{"name":"nombre corto de la cuenta o producto","balance":0.00,"type":"cuenta|ahorro|tarjeta|prestamo|inversion|efectivo","joint":false,"vaults":[{"name":"nombre del vault","balance":0.00}],"available":null}]}. ' +
     'Reglas: ' +
-    '1) Una entrada por cuenta o producto real (cuenta de cheques, de ahorro, tarjeta, préstamo, inversión). NO incluyas totales ni subtotales: "Total available balance", encabezados de grupo como "Individual accounts" o "Joint accounts" con su suma, intereses acumulados, ni promociones. ' +
+    '1) Una entrada por cuenta o producto real (cuenta de cheques, de ahorro, tarjeta, préstamo, inversión). NO incluyas totales ni subtotales: "Total available balance", encabezados de grupo como "Individual accounts", "Joint accounts" o "Banking · 4" (un título con un número de cuentas y la SUMA de las cuentas que salen debajo), intereses acumulados, ni promociones. ' +
     '2) balance es el saldo total visible de esa cuenta: positivo, con punto decimal, sin símbolo de moneda ni separador de miles. En tarjetas de crédito y préstamos, balance es lo que SE DEBE (no el crédito disponible). ' +
     '3) Si una cuenta de ahorro muestra bolsillos internos (vaults, sobres, apartados, pockets, buckets), ponlos en "vaults" cada uno con su saldo, y en "available" el saldo disponible o sin asignar que muestra la pantalla (por ejemplo "Available savings"); si no lo muestra, null. Los vaults y el disponible suman el balance de la cuenta: no repitas el balance total como si fuera un vault. Si no hay bolsillos, "vaults":[] y "available":null. ' +
     '4) joint es true si la cuenta es conjunta o compartida ("Joint", "Conjunta", "Shared"), false si es individual. ' +
@@ -8007,11 +8038,12 @@ FT.balanceCapture = function (onDone, opts) {
   function reviewHtml() {
     if (!st.rows.length && st.had) return '<div class="bc-card bc-tip">' + (es ? 'Quitaste todas las filas. Prueba con otra captura, o cierra y escribe tus saldos a mano.' : 'You removed every row. Try another screenshot, or close and type your balances by hand.') + '</div>';
     if (!st.rows.length) return '<div class="bc-card bc-tip">' + (es ? 'No pude leer saldos en esa imagen. Prueba con otra captura donde se vean tus cuentas con su saldo.' : 'I could not read balances in that image. Try another screenshot that shows your accounts and their balance.') + '</div>';
+    var dropTip = (st.dropped && st.dropped.length) ? '<div class="bc-card bc-tip">🧮 ' + (es ? 'Quité <b>' + st.dropped.map(function (d) { return _escH(d.n) + ' (' + FT.money(d.a, { cents: true }) + ')'; }).join(', ') + '</b>: es la <b>suma</b> de tus cuentas de abajo. Si la contara también, tu dinero saldría duplicado. <button type="button" data-restore="1" style="border:none;background:none;padding:0;font:inherit;font-weight:800;color:var(--g-main);text-decoration:underline;cursor:pointer">Es una cuenta real, ponerla</button>' : 'I removed <b>' + st.dropped.map(function (d) { return _escH(d.n) + ' (' + FT.money(d.a, { cents: true }) + ')'; }).join(', ') + '</b>: it is the <b>sum</b> of the accounts below it. Counting it too would double your money. <button type="button" data-restore="1" style="border:none;background:none;padding:0;font:inherit;font-weight:800;color:var(--g-main);text-decoration:underline;cursor:pointer">It is a real account, add it</button>') + '</div>' : '';
     var bads = {}; st.rows.forEach(function (r) { if (r.bad && r.p) bads[r.p] = 1; });
     var badNames = Object.keys(bads), anyJ = st.rows.some(function (r) { return r.j; });
     var hgc = FT.hogar(), conn = !!(hgc.connected && !hgc.manuallyLeft), pnm = hgc.partnerName || (es ? 'tu pareja' : 'your partner');
     var dnames = {}; st.rows.forEach(function (r) { if (r.dn) dnames[r.n] = 1; }); dnames = Object.keys(dnames);
-    return '<div class="bc-card bc-priv">' + (es ? '✅ Esto es lo que entendí. <b>Revisa que los nombres y los números estén bien</b> y corrige lo que haga falta. Si una cuenta está en rojo (sobregiro) o es una tarjeta, cámbiala a «Tarjeta o deuda».' : '✅ Here is what I understood. <b>Check the names and numbers</b> and fix anything that is off. If an account is overdrawn or is a card, change it to "Card or debt".') + '</div>' +
+    return dropTip + '<div class="bc-card bc-priv">' + (es ? '✅ Esto es lo que entendí. <b>Revisa que los nombres y los números estén bien</b> y corrige lo que haga falta. Si una cuenta está en rojo (sobregiro) o es una tarjeta, cámbiala a «Tarjeta o deuda».' : '✅ Here is what I understood. <b>Check the names and numbers</b> and fix anything that is off. If an account is overdrawn or is a card, change it to "Card or debt".') + '</div>' +
       (badNames.length ? '<div class="bc-card bc-warn">⚠️ ' + (es ? 'Los vaults de <b>' + _escH(badNames.join(', ')) + '</b> no suman el saldo de la cuenta. Puede faltar alguno que no se vio en la captura: súbela completa o corrige los montos.' : 'The vaults of <b>' + _escH(badNames.join(', ')) + '</b> do not add up to the account balance. One may be missing from the screenshot: upload the full screen or fix the amounts.') + '</div>' : '') +
       (dnames.length ? '<div class="bc-card bc-warn">⚠️ ' + (es ? '<b>' + _escH(dnames.join(', ')) + '</b> salió en dos fotos con saldos distintos. Quita la fila que ya no sea cierta.' : '<b>' + _escH(dnames.join(', ')) + '</b> appears in two photos with different balances. Remove the row that is out of date.') + '</div>' : '') +
       (anyJ ? '<div class="bc-card bc-tip">👥 ' + (conn ? (es ? 'Marqué como <b>conjuntas</b> las cuentas compartidas. Las comparo con las de tu hogar para no contarlas dos veces. Quita la marca si no es conjunta.' : 'I marked shared accounts as <b>joint</b>. I compare them with your household ones so nothing counts twice. Untick it if it is not joint.') : (es ? 'Marqué como <b>conjuntas</b> las cuentas compartidas. No cuentan en tu dinero personal: quedan pendientes hasta que conectes tu hogar, así no se cuentan dos veces. Quita la marca si no es conjunta.' : 'I marked shared accounts as <b>joint</b>. They do not count as your personal money: they wait until you connect your household so nothing counts twice. Untick it if it is not joint.')) + '</div>' : '') +
@@ -8064,6 +8096,8 @@ FT.balanceCapture = function (onDone, opts) {
         };
         body.onchange = function (e) { var kk = e.target.getAttribute && e.target.getAttribute('data-k'); if (/^(t|j|jd|jr)$/.test(kk || '')) { body.oninput(e); if (kk === 'j' || kk === 'jd' || kk === 't') showReview(); } };
         body.onclick = function (e) {
+          var rs = e.target.closest && e.target.closest('[data-restore]');
+          if (rs) { (st.dropped || []).forEach(function (r) { st.rows.unshift({ id: ++st.seq + 1000, t: r.t, n: r.n, a: r.a, j: !!r.j, p: r.p || '', g: r.g || '', bad: false, dn: false }); }); st.dropped = []; showReview(); return; }
           var b = e.target.closest && e.target.closest('[data-rm]'); if (!b) return;
           var id = +b.getAttribute('data-rm'); st.rows = st.rows.filter(function (r) { return r.id !== id; }); showReview();
         };
@@ -8095,7 +8129,7 @@ FT.balanceCapture = function (onDone, opts) {
               FT.toast(es ? '⚠️ No pude leer la imagen. Intenta de nuevo o escribe tus saldos a mano.' : '⚠️ I could not read that image. Try again or type your balances by hand.');
               showGuide(); return;
             }
-            var rows = FT._bcMerge(ok);
+            var rows = FT._bcMerge(ok); st.dropped = rows.dropped || [];
             st.rows = rows.map(function (r) { return { id: ++st.seq + 1000, t: r.t, n: r.n, a: r.a, j: !!r.j, p: r.p || '', g: r.g || '', bad: !!r.bad, dn: !!r.dn }; }); st.had = st.rows.length > 0;
             showReview();
             if (failed) FT.toast(es ? '⚠️ No pude leer ' + failed + ' de las imágenes. Revisa lo que sí leí.' : '⚠️ I could not read ' + failed + ' of the images. Check what I did read.');
