@@ -104,8 +104,33 @@ module.exports = async function (t, lib) {
   var sel = d.getElementById('mvP'); sel.value = 'Fidelity'; d.getElementById('mvA').value = '100';
   Array.prototype.filter.call(d.querySelectorAll('button'), function (b) { return /^Mover$/.test(b.textContent.trim()); }).pop().click(); await sleep(150);
   var inv2 = FT.investments('');
-  var gen = inv2.filter(function (i) { return i.id === 'ap_general'; })[0], fa = inv2.filter(function (i) { return i.id === 'ap_fidelity'; })[0];
+  var gen = inv2.filter(function (i) { return i.id === 'ap_general'; })[0], fa = inv2.filter(function (i) { return i.aporte && i.platform === 'Fidelity'; })[0];
   t.check('mover 100: General baja a 320 y Fidelity recibe 100', gen && gen.amount === 320 && fa && fa.amount === 100, JSON.stringify(inv2.map(function (i) { return [i.id, i.amount]; })));
   var tot = inv2.reduce(function (s, i) { return s + (parseFloat(i.shares) || 1) * (parseFloat(i.curPrice) || 0); }, 0);
   t.check('el total del portafolio no cambia al mover (420 + 220)', Math.abs(tot - 640) < 0.01, tot);
+
+  // ── revision independiente: deshacer un cheque despues de 'Mover a…' no duplica dinero ──
+  var o5 = clone(base); o5.ls.ft_user.savingsParts = [{ k: 'inv:', p: 60 }, { k: 'libre', p: 40 }];
+  r = await lib.load('/dashboard.html', o5); FT = r.w.FT;
+  FT.recordCheque({ monto: 1000, tipo: 'nuevo' });
+  var invTx = FT.txs().filter(function (x) { return x.type === 'inversion'; })[0];
+  t.check('a Inversion general llegan 120', invTx && invTx.amount === 120 && FT.investments('')[0].amount === 120);
+  FT.investAporteRemove('ap_general', 120); FT.investAporte('Fidelity', 120, today);   // lo mismo que hace "Mover a…"
+  FT.deleteTx(invTx.id);
+  var restoAp = FT.investments('').reduce(function (s2, i) { return s2 + (parseFloat(i.amount) || 0); }, 0);
+  t.check('deshacer el cheque despues de mover: el total invertido baja a 0 (no se duplica)', Math.abs(restoAp) < 0.005, restoAp);
+  FT.investAporte('Fidelity', 50, today); FT.investAporte('fidelity ', 25, today);
+  t.check('Fidelity y fidelity son la misma plataforma', FT.investments('').filter(function (i) { return i.aporte; }).length === 1);
+  FT.investAporte('General', 10, today); FT.investAporte('S&P', 10, today); FT.investAporte('S-P', 10, today);
+  var ids = FT.investments('').filter(function (i) { return i.aporte; }).map(function (i) { return i.id; });
+  t.check('una plataforma llamada General o nombres con simbolos no chocan con otra posicion', ids.length === 4 && ids.indexOf('ap_general') < 0, JSON.stringify(ids));
+  // partes mal guardadas (suman mas de 100) se normalizan
+  var bad = FT.savingsParts({ savingsParts: [{ k: 'emerg', p: 70 }, { k: 'libre', p: 60 }, { k: 'inv:', p: 10 }] });
+  t.check('si las partes suman mas de 100 se ajustan y nunca reparten de mas', bad[0].p + bad[1].p + bad[2].p <= 100.001 && bad[2].p >= 0, JSON.stringify(bad));
+
+  // ── escape de nombres de plataforma ──
+  var o6 = clone(base);
+  o6.ls.ft_investments = [{ id: 'ap_x', ticker: 'X', type: 'other', shares: 1, avgPrice: 5, curPrice: 5, amount: 5, platform: '<img src=x onerror="window.__xss=1">', aporte: true, modo: 'nueva', fecha: today }];
+  r = await lib.load('/inversiones.html', o6); await sleep(300);
+  t.check('un nombre de plataforma con HTML no se ejecuta', r.d.querySelectorAll('#root img').length === 0 && !r.w.__xss, r.d.querySelectorAll('#root img').length);
 };

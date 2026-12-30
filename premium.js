@@ -2871,6 +2871,7 @@ FT.savingsParts = function (u) {
   if (ps.length < 2) return [{ k: (ps[0] && ps[0].k) || u.savingsDest || 'libre', p: 100 }];
   var out = ps.map(function (p) { return { k: String(p.k), p: Math.round(parseFloat(p.p) * 100) / 100 }; }), sum = 0;
   for (var i = 0; i < out.length - 1; i++) sum += out[i].p;
+  if (sum > 100) { var f = 100 / sum; for (var j = 0; j < out.length - 1; j++) out[j].p = Math.floor(out[j].p * f * 100) / 100; sum = 0; for (var q2 = 0; q2 < out.length - 1; q2++) sum += out[q2].p; }
   out[out.length - 1].p = Math.max(0, Math.round((100 - sum) * 100) / 100);
   return out;
 };
@@ -2879,10 +2880,17 @@ FT.savingsDestLabel = function (u) {
   var ps = FT.savingsParts(u), es = FT.lang === 'es';
   return ps.length > 1 ? ps.length + (es ? ' destinos' : ' destinations') : FT.savingsDestInfo(ps[0].k).n;
 };
+/** Id de la posicion de aportes de una plataforma: 'ap_general' para Inversion general; con nombre, no distingue mayusculas y nunca choca con otro nombre. */
+FT._aporteKey = function (platform) {
+  var n = String(platform || '').trim().toLowerCase();
+  if (!n) return 'ap_general';
+  var h = 5381; for (var i = 0; i < n.length; i++) h = ((h * 33) ^ n.charCodeAt(i)) >>> 0;
+  return 'ap_p_' + (n.replace(/[^a-z0-9]+/g, '_').slice(0, 20) || 'x') + '_' + h.toString(36);
+};
 /** Suma `amount` a la posicion de aportes de una plataforma (una sola por plataforma; '' = Inversion general). Devuelve el id de la posicion. */
 FT.investAporte = function (platform, amount, date) {
   platform = String(platform || '').trim(); amount = Math.round((parseFloat(amount) || 0) * 100) / 100;
-  var list = FT.investments(''), key = 'ap_' + (platform.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'general');
+  var list = FT.investments(''), key = FT._aporteKey(platform);
   var p = list.find(function (x) { return x.id === key; });
   if (!p) { p = { id: key, ticker: platform || 'General', type: 'other', shares: 1, avgPrice: 0, curPrice: 0, amount: 0, platform: platform, aporte: true, modo: 'nueva', fecha: date || FT.todayISO(), addedBy: FT.userName(), addedAt: new Date().toISOString() }; list.push(p); }
   var v = Math.round(((parseFloat(p.amount) || 0) + amount) * 100) / 100;
@@ -2892,13 +2900,22 @@ FT.investAporte = function (platform, amount, date) {
 };
 /** Resta de una posicion de aportes (al deshacer un cheque o mover dinero); si queda en 0 se quita. Nunca deja negativo. */
 FT.investAporteRemove = function (posId, amount) {
-  var list = FT.investments(''), p = list.find(function (x) { return x.id === posId; });
-  if (!p) return 0;
-  var take = Math.min(parseFloat(amount) || 0, parseFloat(p.amount) || 0), v = Math.round(((parseFloat(p.amount) || 0) - take) * 100) / 100;
-  if (v <= 0.005) list = list.filter(function (x) { return x.id !== posId; });
-  else { p.amount = v; p.avgPrice = v; p.curPrice = v; }
-  FT.saveInvestments(list, '');
-  return take;
+  var list = FT.investments(''), want = parseFloat(amount) || 0, took = 0;
+  function takeFrom(p, n) {
+    var take = Math.min(n, parseFloat(p.amount) || 0), v = Math.round(((parseFloat(p.amount) || 0) - take) * 100) / 100;
+    if (v <= 0.005) { p._gone = true; } else { p.amount = v; p.avgPrice = v; p.curPrice = v; }
+    return take;
+  }
+  var p = list.find(function (x) { return x.id === posId; });
+  if (p) took += takeFrom(p, want);
+  // Si ese dinero ya se movio a otra plataforma con "Mover a...", lo que falta se resta de las demas posiciones de aportes
+  // (asi el total invertido baja lo mismo que el cheque deshecho y no se cuenta dos veces).
+  if (want - took > 0.004) {
+    list.filter(function (x) { return x.aporte && x.id !== posId && !x._gone; }).sort(function (a, b) { return (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0); })
+      .forEach(function (x) { if (want - took > 0.004) took += takeFrom(x, want - took); });
+  }
+  FT.saveInvestments(list.filter(function (x) { return !x._gone; }), '');
+  return took;
 };
 FT.savingsDestInfo = function (k) {
   if (/^inv:/.test(String(k || ''))) {
@@ -2935,17 +2952,17 @@ FT.repartoMount = function (el, o) {
   function pickDest(cur, cb, hideKeys) {
     var opts = FT.savingsDestOptions(), plats = FT.investPlatforms(st.plats);
     function opt(k, ic, n, sub) { var on = k === cur; return '<button type="button" class="sp-opt tap' + (on ? ' on' : '') + '" data-dk="' + _escH(k) + '"><span style="font-size:20px">' + ic + '</span><div>' + _escH(n) + (sub ? '<small>' + _escH(sub) + '</small>' : '') + '</div>' + (on ? '<span class="c" style="color:var(--g-main)">✓</span>' : '') + '</button>'; }
-    var hide = hideKeys || [];
+    var hide = (hideKeys || []).map(function (x) { return String(x).toLowerCase(); });
     var h = '<div class="sp-sec" style="margin-top:2px">' + (es ? 'Ahorros' : 'Savings') + '</div>' +
-      opts.filter(function (op) { return hide.indexOf(op.k) < 0 || op.k === cur; }).map(function (op) { return opt(op.k, op.ic, op.n, (op.where ? (es ? 'Dentro de ' : 'Inside ') + op.where + ' · ' : '') + (op.sub ? op.sub.replace(/^.* · /, '') : '')); }).join('') +
+      opts.filter(function (op) { return hide.indexOf(op.k.toLowerCase()) < 0 || op.k === cur; }).map(function (op) { return opt(op.k, op.ic, op.n, (op.where ? (es ? 'Dentro de ' : 'Inside ') + op.where + ' · ' : '') + (op.sub ? op.sub.replace(/^.* · /, '') : '')); }).join('') +
       '<div class="sp-sec">' + (es ? 'Inversión' : 'Investing') + '</div>' +
-      [''].concat(plats).filter(function (p) { return hide.indexOf('inv:' + p) < 0 || ('inv:' + p) === cur; }).map(function (p) { return opt('inv:' + p, p ? '🏦' : '📈', p || (es ? 'Inversión general' : 'General investing'), p ? '' : (es ? 'Sin plataforma: la ordenas después' : 'No platform: sort it later')); }).join('') +
+      [''].concat(plats).filter(function (p) { return hide.indexOf(('inv:' + p).toLowerCase()) < 0 || ('inv:' + p) === cur; }).map(function (p) { return opt('inv:' + p, p ? '🏦' : '📈', p || (es ? 'Inversión general' : 'General investing'), p ? '' : (es ? 'Sin plataforma: la ordenas después' : 'No platform: sort it later')); }).join('') +
       '<button type="button" class="sp-opt tap" data-dk="__new" style="border-style:dashed;color:var(--g-main)"><span style="font-size:20px">＋</span><div>' + (es ? 'Otra plataforma…' : 'Another platform…') + '</div></button>';
     var sh = FT.sheet({ title: es ? '¿A dónde va esta parte?' : 'Where does this part go?', html: h, onOpen: function (body) {
       body.addEventListener('click', function (e) {
         var b = e.target.closest && e.target.closest('[data-dk]'); if (!b) return;
         var k = b.getAttribute('data-dk');
-        if (k === '__new') { FT.closeTop(); askPlatform(function (name) { if (st.plats.indexOf(name) < 0) st.plats.push(name); cb('inv:' + name); }); return; }
+        if (k === '__new') { FT.closeTop(); askPlatform(function (name) { var ex = FT.investPlatforms(st.plats).filter(function (x) { return x.toLowerCase() === name.toLowerCase(); })[0]; if (ex) name = ex; else st.plats.push(name); cb('inv:' + name); }); return; }
         FT.closeTop(); cb(k);
       });
     } });
@@ -2955,7 +2972,7 @@ FT.repartoMount = function (el, o) {
     FT.modal({ title: es ? 'Nombre de la plataforma' : 'Platform name', saveLabel: es ? 'Listo' : 'Done', cancelLabel: es ? 'Cancelar' : 'Cancel',
       html: '<div class="ft-field"><label>' + (es ? 'Por ejemplo: Fidelity, SoFi, 401k' : 'For example: Fidelity, SoFi, 401k') + '</label><input id="rpPlat" maxlength="30" autocomplete="off"></div>',
       onOpen: function (body) { var i = body.querySelector('#rpPlat'); if (i) setTimeout(function () { i.focus(); }, 60); },
-      onSave: function (body) { var n = String(body.querySelector('#rpPlat').value || '').trim().slice(0, 30); if (!n) { FT.toast(es ? 'Escribe el nombre' : 'Type the name'); return true; } done(n); } });
+      onSave: function (body) { var n = String(body.querySelector('#rpPlat').value || '').replace(/[<>]/g, '').trim().slice(0, 30); if (!n) { FT.toast(es ? 'Escribe el nombre' : 'Type the name'); return true; } done(n); } });
   }
   function openDest() { pickDest(st.dest, function (k) { st.dest = k; draw(); }); }
   function openSplit() {
@@ -2980,7 +2997,7 @@ FT.repartoMount = function (el, o) {
     function paint() { box.innerHTML = html(); }
     function commit() {
       var seen = {}, out = [];
-      rows.forEach(function (r) { if (seen[r.k] != null) out[seen[r.k]].p += r.p; else { seen[r.k] = out.length; out.push({ k: r.k, p: r.p }); } });
+      rows.forEach(function (r) { var lk = r.k.toLowerCase(); if (seen[lk] != null) out[seen[lk]].p += r.p; else { seen[lk] = out.length; out.push({ k: r.k, p: r.p }); } });
       if (out.length > 1) { var sm = 0; for (var i = 0; i < out.length - 1; i++) { out[i].p = Math.round(out[i].p * 100) / 100; sm += out[i].p; } out[out.length - 1].p = Math.max(0, Math.round((100 - sm) * 100) / 100); st.parts = out; st.dest = out[out.length - 1].k; }
       else { st.parts = null; st.dest = out[0].k; }
       draw();
@@ -3001,14 +3018,14 @@ FT.repartoMount = function (el, o) {
           if (t.getAttribute('data-del') != null) { rows.splice(+t.getAttribute('data-del'), 1); fix(); paint(); return; }
           if (t.getAttribute('data-add')) {
             pickDest('', function (k) {
-              if (rows.some(function (r) { return r.k === k; })) { FT.toast(es ? 'Ya está en la lista' : 'Already in the list'); return; }
+              if (rows.some(function (r) { return r.k.toLowerCase() === k.toLowerCase(); })) { FT.toast(es ? 'Ya está en la lista' : 'Already in the list'); return; }
               var rest = rows[rows.length - 1].p, give = Math.round(rest / 2 * 100) / 100;
               rows.splice(rows.length - 1, 0, { k: k, p: give }); fix(); paint();
             }, rows.map(function (r) { return r.k; }));
             return;
           }
           var c = t.getAttribute('data-chg');
-          if (c != null) pickDest(rows[+c].k, function (k) { if (rows.some(function (r, j) { return r.k === k && j !== +c; })) { FT.toast(es ? 'Ya está en la lista' : 'Already in the list'); return; } rows[+c].k = k; paint(); }, rows.map(function (r) { return r.k; }));
+          if (c != null) pickDest(rows[+c].k, function (k) { if (rows.some(function (r, j) { return r.k.toLowerCase() === k.toLowerCase() && j !== +c; })) { FT.toast(es ? 'Ya está en la lista' : 'Already in the list'); return; } rows[+c].k = k; paint(); }, rows.map(function (r) { return r.k; }));
         });
       } });
   }
@@ -3277,7 +3294,7 @@ FT.recordCheque = function (o) {
       // Partes: una sola (el destino de siempre) o varias (p. ej. Emergencia + Fidelity + Ahorro libre); la ultima recibe el redondeo.
       var parts = FT.savingsParts(u), given = 0, names = [];
       parts.forEach(function (pt, pi) {
-        var amt = pi === parts.length - 1 ? Math.round((autoSaved - given) * 100) / 100 : Math.round(autoSaved * pt.p) / 100;
+        var amt = pi === parts.length - 1 ? Math.max(0, Math.round((autoSaved - given) * 100) / 100) : Math.floor(autoSaved * pt.p + 1e-9) / 100;
         given += amt;
         if (amt <= 0.004) return;
         var pid = pi === 0 ? savId : nextId(), sd = FT.savingsDestInfo(pt.k);
