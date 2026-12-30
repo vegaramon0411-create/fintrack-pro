@@ -389,6 +389,7 @@ function lgShow(id) {
 }
 
 /* ─── GOOGLE SIGN-IN ─── */
+var proof = null; // prueba de Google para pedir la llave de sesion (/api/session)
 function signInWithGoogle() {
   var btn = document.getElementById('btnGoogle');
   btn.disabled = true;
@@ -415,6 +416,7 @@ function handleCredentialResponse(resp) {
     googleUser = { name: p.name, email: p.email, avatar: p.picture };
   } catch (e) { return; }
   sessionStorage.setItem('ft_google_user', JSON.stringify(googleUser));
+  proof = { credential: resp.credential };
   verifyAccessAndProceed(googleUser.email);
 }
 function fetchUserInfo(token) {
@@ -423,6 +425,7 @@ function fetchUserInfo(token) {
     .then(function (info) {
       googleUser = { name: info.name, email: info.email, avatar: info.picture };
       sessionStorage.setItem('ft_google_user', JSON.stringify(googleUser));
+      proof = { accessToken: token };
       verifyAccessAndProceed(googleUser.email);
     })
     .catch(function () { verifyAccessAndProceed(googleUser.email || ''); });
@@ -441,8 +444,8 @@ function verifyAccessAndProceed(email) {
         if (result.creditsExtra > (c.extra || 0)) { c.extra = result.creditsExtra; FT.set('ft_ai_credits', c); }
       }
       W.name = googleUser.name || ''; W.email = googleUser.email || email; W.avatar = googleUser.avatar || '';
-      if (FT.getRaw('ft_user_setup')) location.replace('dashboard.html');
-      else startWizard();
+      var go = function () { if (FT.getRaw('ft_user_setup')) location.replace('dashboard.html'); else startWizard(); };
+      if (proof) FT.sessionStart(proof).then(go, go); else go();
     } else {
       showDenied(result.reason, email);
     }
@@ -755,7 +758,7 @@ function doFinishSetup() {
   lgSetLang(FT.lang || 'es');
   var saved = null;
   try { saved = JSON.parse(localStorage.getItem('ft_user') || sessionStorage.getItem('ft_user') || 'null'); } catch (e) {}
-  if (saved && saved.setupDone && FT.getRaw('ft_user_setup')) location.replace('dashboard.html');
+  if (saved && saved.setupDone && FT.getRaw('ft_user_setup') && !/[?&]renew=1/.test(location.search)) location.replace('dashboard.html');
 })();
 </script>
 </body>

@@ -330,7 +330,7 @@ async function analyzeImage(base64Data) {
   try {
     var b64 = base64Data.split(',')[1];
     var mediaType = base64Data.split(';')[0].split(':')[1] || 'image/jpeg';
-    var response = await fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: b64, mediaType: mediaType }) });
+    var response = await FT.apiFetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ image: b64, mediaType: mediaType }) });
     clearInterval(iv);
     if (!response.ok) { var errText = await response.text().catch(function () { return ''; }); throw new Error('HTTP ' + response.status + ': ' + errText); }
     var data = await response.json();
@@ -638,7 +638,7 @@ async function chRunFile(file, note) {
   var body = file.kind === 'text'
     ? { isTextOnly: true, prompt: chExtractPrompt(note), csvContent: file.text }
     : { image: file.data, mediaType: file.mediaType, prompt: chExtractPrompt(note) };
-  var res = await fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  var res = await FT.apiFetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   var data = await res.json();
   if (!res.ok || !data.success) throw new Error((data && data.error) || 'API error');
   var arr = data.result;
@@ -653,7 +653,7 @@ async function chRunFile(file, note) {
 async function chRunText(text) {
   var hist = FT.chatHistory().filter(function (m) { return m.role === 'user' || m.role === 'assistant'; }).slice(-16).map(function (m) { return { role: m.role, content: m.text }; });
   while (hist.length && hist[0].role === 'assistant') hist.shift();
-  var res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: FT.buildFinanceContext() + chProtocol(), messages: hist, lang: FT.lang }) });
+  var res = await FT.apiFetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: FT.buildFinanceContext() + chProtocol(), messages: hist, lang: FT.lang }) });
   var data = await res.json();
   if (!res.ok || !data.success || !data.reply) throw new Error((data && data.error) || 'empty');
   var p = chParse(data.reply);
