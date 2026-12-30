@@ -37,6 +37,9 @@
   .iv-sum .stats .s{background:var(--sunk);border-radius:10px;padding:9px 4px;}
   .iv-sum .stats .s .n{font-family:var(--round-font);font-weight:900;font-size:14px;}
   .iv-sum .stats .s .k{font-size:9.5px;color:var(--text3);font-weight:700;margin-top:1px;}
+  .iv-plat{display:flex;align-items:center;gap:12px;background:#fff;border:.5px solid rgba(60,60,67,.12);border-top:2px solid var(--g-main);border-radius:18px;padding:13px 14px;margin-bottom:10px;box-shadow:0 1px 4px rgba(0,0,0,.07);}
+  .iv-plat .ic{font-size:22px}.iv-plat .m{flex:1;min-width:0}.iv-plat .n{font-weight:800;font-size:15px}.iv-plat .d{font-size:11.5px;color:var(--text3);font-weight:600}.iv-plat .r{text-align:right}.iv-plat .v{font-family:var(--round-font);font-weight:900;font-size:16px}
+  .iv-mv{margin-top:5px;border:none;background:#EAF5EE;color:var(--g-main);border-radius:9px;padding:4px 10px;font:800 11.5px inherit;font-family:inherit;cursor:pointer}
   .iv-pos{display:flex;align-items:center;gap:11px;padding:12px 0;border-bottom:1px solid var(--hair);cursor:pointer;}
   .iv-pos:last-child{border-bottom:none;}
   .iv-pos .tk{width:42px;height:42px;border-radius:12px;flex-shrink:0;display:grid;place-items:center;font-size:11px;font-weight:900;background:var(--g-light);color:var(--g-dark);text-align:center;line-height:1.05;word-break:break-all;padding:2px;}
@@ -102,20 +105,59 @@ function render() {
 
   var posList = list.length ? list.map(function (i) {
     var v = posVal(i), c = posCost(i), pg = v - c;
-    var tk = String(i.ticker || '?').slice(0, 5);
-    return '<div class="iv-pos" data-pos="' + i.id + '"><div class="tk">' + tk + '</div>' +
-      '<div class="m"><div class="n">' + tk + (i.recId ? '<span class="iv-recb">🔄</span>' : '') + '</div>' +
-      '<div class="d">' + (i.platform && i.platform !== 'Importado' ? i.platform + ' · ' : '') + (parseFloat(i.shares) || 1) + (es ? ' u · $' : ' units · $') + (parseFloat(i.avgPrice) || parseFloat(i.amount) || 0) + (es ? ' prom' : ' avg') + ((parseFloat(i.curPrice) && parseFloat(i.curPrice) !== parseFloat(i.avgPrice)) ? ' → $' + i.curPrice : '') + '</div></div>' +
-      '<div class="r"><div class="v">' + money(v) + '</div><div class="g" style="color:' + (pg >= 0 ? 'var(--g-main)' : 'var(--red)') + '">' + (pg >= 0 ? '+' : '−') + money(pg) + '</div></div></div>';
+    var tk = i.aporte ? '📈' : String(i.ticker || '?').slice(0, 5);
+    var nm = i.aporte ? ((i.platform || (es ? 'Inversión general' : 'General investing')) + (es ? ' · aportes' : ' · contributions')) : tk;
+    return '<div class="iv-pos" data-pos="' + i.id + '"><div class="tk"' + (i.aporte ? ' style="font-size:20px"' : '') + '>' + tk + '</div>' +
+      '<div class="m"><div class="n">' + nm + (i.recId ? '<span class="iv-recb">🔄</span>' : '') + '</div>' +
+      '<div class="d">' + (i.aporte ? (es ? 'Lo que apartas de tus cheques' : 'What you set aside from paychecks') : (i.platform && i.platform !== 'Importado' ? i.platform + ' · ' : '') + (parseFloat(i.shares) || 1) + (es ? ' u · $' : ' units · $') + (parseFloat(i.avgPrice) || parseFloat(i.amount) || 0) + (es ? ' prom' : ' avg') + ((parseFloat(i.curPrice) && parseFloat(i.curPrice) !== parseFloat(i.avgPrice)) ? ' → $' + i.curPrice : '')) + '</div></div>' +
+      '<div class="r"><div class="v">' + money(v) + '</div>' + (i.aporte ? '' : '<div class="g" style="color:' + (pg >= 0 ? 'var(--g-main)' : 'var(--red)') + '">' + (pg >= 0 ? '+' : '−') + money(pg) + '</div>') + '</div></div>';
   }).join('') : '<div class="iv-empty">' + (es ? 'Sin inversiones aún — toca ＋ para agregar' : 'No investments yet — tap ＋ to add') + '</div>';
 
-  document.getElementById('root').innerHTML = vt + sum + recSec +
+  // Por plataforma: lo que apartas de tus cheques llega a 'Inversion general' y desde aqui lo mueves a cada plataforma.
+  var platSec = '';
+  if (VIEW !== 'hogar') {
+    var groups = {}, order = [];
+    list.forEach(function (i) { var nme = String(i.platform || '').trim(); if (nme === 'Importado') nme = ''; var key = nme.toLowerCase(); if (!groups[key]) { groups[key] = { n: nme, v: 0, c: 0, ap: 0 }; order.push(key); } groups[key].v += posVal(i); groups[key].c++; if (i.aporte) groups[key].ap += parseFloat(i.amount) || 0; });
+    var hasAp = list.some(function (i) { return i.aporte; });
+    if (hasAp || order.length > 1) {
+      order.sort(function (a, b) { return a === '' ? -1 : b === '' ? 1 : groups[b].v - groups[a].v; });
+      platSec = '<div class="ft-section-head" style="margin-top:22px"><h3>' + (es ? 'Por plataforma' : 'By platform') + '</h3></div>' + order.map(function (k) {
+        var gr = groups[k];
+        return '<div class="iv-plat"><span class="ic">' + (k === '' ? '📈' : '🏦') + '</span><div class="m"><div class="n">' + (gr.n || (es ? 'Inversión general' : 'General investing')) + '</div><div class="d">' + (k === '' ? (es ? 'Sin plataforma' : 'No platform') : gr.c + (es ? (gr.c === 1 ? ' posición' : ' posiciones') : (gr.c === 1 ? ' position' : ' positions'))) + '</div></div>' +
+          '<div class="r"><div class="v">' + money(gr.v) + '</div>' + (k === '' && gr.ap > 0.004 ? '<button type="button" class="iv-mv" data-mv="1">' + (es ? 'Mover a…' : 'Move to…') + '</button>' : '') + '</div></div>';
+      }).join('');
+    }
+  }
+  document.getElementById('root').innerHTML = vt + sum + platSec + recSec +
     '<div class="ft-section-head" style="margin-top:22px"><h3>' + (es ? 'Posiciones' : 'Positions') + '</h3></div>' + posList;
 
+  document.querySelectorAll('[data-mv]').forEach(function (el) { el.onclick = function () { moveFromGeneral(); }; });
   document.querySelectorAll('[data-v]').forEach(function (el) { el.onclick = function () { VIEW = el.getAttribute('data-v'); render(); }; });
   document.querySelectorAll('[data-pos]').forEach(function (el) { el.onclick = function () { posDetail(el.getAttribute('data-pos')); }; });
   document.querySelectorAll('[data-rec]').forEach(function (el) { el.onclick = function () { recDetail(el.getAttribute('data-rec')); }; });
   document.querySelectorAll('[data-go]').forEach(function (el) { el.onclick = function () { FT.go(el.getAttribute('data-go')); }; });
+}
+
+/* ── MOVER de Inversion general a una plataforma ── */
+function moveFromGeneral() {
+  var es = L(), gen = FT.investments('').find(function (x) { return x.id === 'ap_general'; });
+  if (!gen) return;
+  var avail = parseFloat(gen.amount) || 0, plats = FT.investPlatforms();
+  FT.modal({
+    title: es ? 'Mover a una plataforma' : 'Move to a platform',
+    saveLabel: es ? 'Mover' : 'Move', cancelLabel: es ? 'Cancelar' : 'Cancel',
+    html: '<div class="ft-field"><label>' + (es ? 'A cuál plataforma' : 'To which platform') + '</label><select id="mvP">' + plats.map(function (p) { return '<option value="' + p.replace(/"/g, '&quot;') + '">' + p + '</option>'; }).join('') + '<option value="__new">' + (es ? 'Otra plataforma…' : 'Another platform…') + '</option></select><input id="mvN" maxlength="30" placeholder="' + (es ? 'Nombre (Fidelity, SoFi, 401k…)' : 'Name (Fidelity, SoFi, 401k…)') + '" style="display:none;margin-top:8px"></div>' +
+      '<div class="ft-field"><label>' + (es ? 'Cuánto' : 'How much') + ' · ' + (es ? 'disponible ' : 'available ') + money(avail, true) + '</label><input id="mvA" inputmode="decimal" value="' + (Math.round(avail * 100) / 100) + '"></div>',
+    onOpen: function (body) { var sel = body.querySelector('#mvP'), nn = body.querySelector('#mvN'); function sync() { nn.style.display = sel.value === '__new' ? '' : 'none'; } sel.onchange = sync; sync(); },
+    onSave: function (body) {
+      var pv = body.querySelector('#mvP').value, name = pv === '__new' ? String(body.querySelector('#mvN').value || '').trim().slice(0, 30) : pv;
+      var amt = parseFloat(String(body.querySelector('#mvA').value).replace(',', '.'));
+      if (!name) { FT.toast(es ? 'Elige o escribe la plataforma' : 'Pick or type the platform'); return true; }
+      if (!isFinite(amt) || amt <= 0 || amt > avail + 0.005) { FT.toast(es ? 'Pon un monto de hasta ' + money(avail, true) : 'Enter an amount up to ' + money(avail, true)); return true; }
+      FT.investAporteRemove('ap_general', amt); FT.investAporte(name, amt, FT.todayISO());
+      FT.toast('✅ ' + money(amt, true) + (es ? ' a ' : ' to ') + name); render();
+    }
+  });
 }
 
 /* ── AGREGAR ── */
