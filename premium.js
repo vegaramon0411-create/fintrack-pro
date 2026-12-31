@@ -4585,8 +4585,8 @@ FT.paySourceOptions = function (o) {
   if (o.jointFirst) { if (joint.length) h += '<optgroup label="' + (es ? 'Conjunta' : 'Joint') + '">' + joint.map(acctOpt).join('') + '</optgroup>'; if (mine.length) h += '<optgroup label="' + (es ? 'Mi cuenta (adelantar)' : 'My account (front it)') + '">' + mine.map(acctOpt).join('') + '</optgroup>'; }
   else { if (mine.length) h += '<optgroup label="' + (es ? 'Mis cuentas' : 'My accounts') + '">' + mine.map(acctOpt).join('') + '</optgroup>'; if (joint.length) h += '<optgroup label="' + (es ? 'Conjuntas (el gasto pasa al hogar)' : 'Joint (the expense becomes household)') + '">' + joint.map(acctOpt).join('') + '</optgroup>'; }
   if (o.funds !== false) {
-    var fo = FT.savingsFunds().filter(function (f) { return (parseFloat(f.actual) || 0) > 0.004; }).map(function (f) { var k = 'fund:' + f.id; return '<option value="' + _escH(k) + '"' + (o.sel === k ? ' selected' : '') + '>' + _escH((f.emoji || '💵') + ' ' + f.name) + ' (' + FT.money(parseFloat(f.actual) || 0, { cents: true }) + ')</option>'; });
-    if (FT.emergencyBalance() > 0.004) fo.push('<option value="emerg:"' + (o.sel === 'emerg:' ? ' selected' : '') + '>🛡️ ' + (es ? 'Emergencia' : 'Emergency') + ' (' + FT.money(FT.emergencyBalance(), { cents: true }) + ')</option>');
+    var fo = FT.savingsFunds().filter(function (f) { return (parseFloat(f.actual) || 0) > 0.004 || o.sel === 'fund:' + f.id; }).map(function (f) { var k = 'fund:' + f.id; return '<option value="' + _escH(k) + '"' + (o.sel === k ? ' selected' : '') + '>' + _escH((f.emoji || '💵') + ' ' + f.name) + ' (' + FT.money(parseFloat(f.actual) || 0, { cents: true }) + ')</option>'; });
+    if (FT.emergencyBalance() > 0.004 || o.sel === 'emerg:') fo.push('<option value="emerg:"' + (o.sel === 'emerg:' ? ' selected' : '') + '>🛡️ ' + (es ? 'Emergencia' : 'Emergency') + ' (' + FT.money(FT.emergencyBalance(), { cents: true }) + ')</option>');
     if (fo.length) h += '<optgroup label="' + (es ? 'Fondos (sale de tu ahorro)' : 'Funds (comes out of your savings)') + '">' + fo.join('') + '</optgroup>';
   }
   if (o.noneLast) h += '<option value=""' + (o.sel === '' ? ' selected' : '') + '>' + (es ? 'Ninguna (efectivo / sin registrar)' : 'None (cash / untracked)') + '</option>';
@@ -6620,7 +6620,7 @@ function _editTxDetail(tx) {
             if (oldFs) { if (oldFs.type === 'emerg') FT.reverseEmergency(oldTx.id); else FT.reverseSavings(oldTx.id); }
             else if (oldTx.checkingAccountId && !oldTx.acctPending) { var oa2 = parseFloat(oldTx.amount) || 0; if (oldTx.acctCredited) FT.deductChecking(oldTx.checkingAccountId, oa2); else FT.creditChecking(oldTx.checkingAccountId, oa2); }
             if (newFs) {
-              var fsE = { id: oldTx.id, amount: newAmount, date: newDate0, tipo: 'retiro', note: body.querySelector('#etDesc').value.trim(), cat: oldTx.cat || '', _noAcctMove: true };
+              var fsE = { id: oldTx.id, amount: newAmount, date: newDate0, tipo: 'retiro', note: body.querySelector('#etDesc').value.trim(), cat: (body.querySelector('#etCat') && body.querySelector('#etCat').value) || oldTx.cat || '', _noAcctMove: true };
               if (newFs.type === 'emerg') FT.addEmergency(fsE); else { fsE.fundId = newFs.id; FT.addSavings(fsE); }
             } else if (newAcct && !willFuture) { if (credits) FT.creditChecking(newAcct, newAmount); else FT.deductChecking(newAcct, newAmount, newDate0); }
           } else if (acctChanged) {
@@ -7410,7 +7410,7 @@ FT.balanceScreen = function (opts) {
               // fundSource + la rama "💳 Deudas"), igual que ya hace para
               // un retiro marcado monthTx.
               if (cob) FT.undoCobertura(h.cobId);
-              else if (h.monthTx || h.cat === '💳 Deudas') FT.deleteTx(String(h.id).replace(/^tx_/, ''));
+              else if (h.monthTx || h.cat === '💳 Deudas' || FT.data().transactions.some(function (t) { return String(t.id) === String(h.id).replace(/^tx_/, '') && t.fundSource; })) FT.deleteTx(String(h.id).replace(/^tx_/, ''));
               else if (E) FT.reverseEmergency(h.id);
               else FT.reverseSavings(h.id);
               FT.toast(L ? 'Listo' : 'Done'); render();

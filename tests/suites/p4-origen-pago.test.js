@@ -95,4 +95,18 @@ module.exports = async function (t, lib) {
   var kinds = Array.prototype.slice.call(d.getElementById('ctKind').options).map(function (o) { return o.value; });
   t.check('el formulario de cuenta ofrece ahorros e inversion', kinds.indexOf('savings') >= 0 && kinds.indexOf('invest') >= 0, kinds.join(','));
   r.close();
+  // ── revision independiente: fondo que queda en 0 y borrar desde el historial del fondo ──
+  var o5 = { ls: { ft_checking_balance: [], ft_savings_funds: [{ id: 'fund_general', name: 'General', emoji: '💵', actual: 0, hist: [{ id: 'tx_77', tipo: 'retiro', monto: 100, fecha: today, nota: 'Dentista', cat: '🏥 Salud' }, { id: 'tx_78', tipo: 'deposito', monto: 100, fecha: today, nota: '' }] }], ft_data: { transactions: [{ id: 77, type: 'gasto', desc: 'Dentista', amount: 100, date: today, cat: '🏥 Salud', fundSource: { type: 'fund', id: 'fund_general' } }], emergency: 0 } } };
+  r = await lib.load('/historial.html', o5); w = r.w; d = r.d; FT = w.FT;
+  lib.click(w, d.querySelector('[data-txid="77"]')); await lib.sleep(300); lib.click(w, lib.btn(d, /Editar/)); await lib.sleep(300);
+  t.check('el origen actual aparece aunque el fondo quede en 0', d.getElementById('etAcct').value === 'fund:fund_general', d.getElementById('etAcct').value);
+  d.getElementById('etNote').value = 'solo nota'; save(w, d); await lib.sleep(500);
+  var tx5 = FT.data().transactions[0];
+  t.check('editar solo la nota no le quita el origen ni duplica dinero', tx5.fundSource && tx5.fundSource.id === 'fund_general' && FT.savingsFunds()[0].actual === 0, JSON.stringify(tx5.fundSource) + ' / ' + FT.savingsFunds()[0].actual);
+  r.close();
+  var o6 = JSON.parse(JSON.stringify(o5)); o6.ls.ft_savings_funds[0].actual = 100; o6.ls.ft_savings_funds[0].hist = [{ id: 'tx_78', tipo: 'deposito', monto: 200, fecha: today, nota: '' }, { id: 'tx_77', tipo: 'retiro', monto: 100, fecha: today, nota: 'Dentista', cat: '🏥 Salud' }];
+  r = await lib.load('/historial.html', o6); w = r.w; FT = w.FT;
+  FT.deleteTx(77);
+  t.check('borrar el gasto devuelve el dinero al fondo (de 100 a 200)', FT.savingsFunds()[0].actual === 200 && FT.data().transactions.length === 0, FT.savingsFunds()[0].actual);
+  r.close();
 };
