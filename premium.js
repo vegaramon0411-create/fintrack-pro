@@ -1862,6 +1862,8 @@ FT.deleteTx = function (id) {
       FT._xferMove(t.fromRef, reclaim, t.date, 'xfrev_' + t.id + '_f');
       FT._xferMove(t.toRef, -reclaim, t.date, 'xfrev_' + t.id + '_t');
     }
+  } else if (t.aporteOf) {
+    FT.investAporteRemove(t.aporteOf, t.amount);   // aporte de un cheque: se resta de la posicion de su plataforma
   } else if (t.type === 'inversion' || t.fromInvPage) {
     // Si la posición (o la transacción que la originó) tenía un aporte recurrente
     // ligado, hay que apagarlo también — si no, el motor automático la vuelve a
@@ -2731,7 +2733,7 @@ FT.openCheque = function (o) {
         var m = FT.numMoney(inp.value) || 0, hogarAmt = m * totH / 100, persAmt = m - hogarAmt, savPct = u.savingsPct != null ? u.savingsPct : 20;
         body.querySelector('#cPrev').innerHTML = m > 0
           ? (es ? 'Se reparte: ' : 'Split: ') + '<b>🏠 ' + FT.money(hogarAmt) + '</b> ' + (es ? 'hogar · ' : 'household · ') + '<b>👤 ' + FT.money(persAmt) + '</b> ' + (es ? 'personal' : 'personal') +
-            (st.tipo === 'nuevo' ? '<br>' + (es ? 'De tu parte personal, ' : 'Of your personal share, ') + '<b>' + FT.money(Math.round(persAmt * savPct / 100)) + '</b> (' + savPct + '%) ' + (es ? 'a ' + _escH(FT.savingsDestInfo((FT.user() || {}).savingsDest).n) + ' — «págate primero».' : 'to ' + _escH(FT.savingsDestInfo((FT.user() || {}).savingsDest).n) + ' — "pay yourself first".') : '')
+            (st.tipo === 'nuevo' ? '<br>' + (es ? 'De tu parte personal, ' : 'Of your personal share, ') + '<b>' + FT.money(Math.round(persAmt * savPct / 100)) + '</b> (' + savPct + '%) ' + (es ? 'a ' + _escH(FT.savingsDestLabel()) + ' — «págate primero».' : 'to ' + _escH(FT.savingsDestLabel()) + ' — "pay yourself first".') : '')
           : '';
       }
       prev();
@@ -2823,7 +2825,20 @@ FT._rpCss = function () {
     '.rp-dest .l{color:var(--text3);font-weight:700}.rp-dest .v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rp-dest small{font-weight:600;color:var(--text3)}.rp-dest .c{color:var(--text3);font-size:18px}' +
     '.rp-hint{font-size:12px;color:var(--text2);line-height:1.45;margin:8px 0 0}' +
     '.rp-adv{display:none;border-top:1px solid var(--hair);margin-top:8px;padding-top:8px}.rp-adv.show{display:block}' +
-    '.rp-link{border:none;background:none;color:var(--g-dark,#0F5132);font-weight:800;font-size:13px;padding:8px 0;font-family:inherit;cursor:pointer}';
+    '.rp-amt{cursor:pointer;background:#F2F5F3;border:1px solid #D5E3DA;border-radius:10px;padding:3px 9px;display:inline-block;min-width:0!important}.rp-amt:after{content:" \\270E";font-size:11px;color:var(--g-main,#1A7A4A)}.rp-amt .rp-pin{width:84px}.rp-amt:has(input):after{content:""}' +
+     '.rp-help{width:17px;height:17px;border-radius:50%;border:1.2px solid var(--g-main,#1A7A4A);background:#fff;color:var(--g-main,#1A7A4A);font:900 10px var(--ui-font);padding:0;margin-left:5px;vertical-align:middle;cursor:pointer;line-height:1}' +
+     '.rp-split{display:block;margin:6px auto 0;border:none;background:none;color:var(--g-main,#1A7A4A);font:700 12.5px var(--ui-font);padding:5px 8px;cursor:pointer}' +
+     '.sp-row{display:flex;align-items:center;gap:11px;padding:11px 0;border-bottom:.5px solid var(--hair)}.sp-row:last-of-type{border:0}.sp-row .ic{width:34px;height:34px;border-radius:11px;background:#F2F5F3;display:flex;align-items:center;justify-content:center;font-size:18px;flex:none}' +
+     '.sp-row .n{flex:1;min-width:0;font:800 14.5px var(--ui-font);cursor:pointer}.sp-row .n small{display:block;font-weight:600;font-size:11.5px;color:var(--text3);margin-top:1px}' +
+     '.sp-row .v{text-align:right;font:800 16px var(--ui-font)}.sp-row .v small{display:block;font-weight:600;font-size:11px;color:var(--text3)}' +
+     '.sp-in{width:84px;text-align:right;border:1px solid #D5E3DA;background:#F2F5F3;border-radius:10px;padding:5px 9px;font:800 16px var(--ui-font);outline:none;color:var(--ink,#111)}.sp-in:focus{border-color:var(--g-main,#1A7A4A);background:#fff}' +
+     '.sp-x{border:none;background:none;color:#B6BEBA;font-size:16px;padding:4px;cursor:pointer}' +
+     '.sp-seg{display:inline-flex;background:#EEF1EF;border-radius:10px;padding:2px}.sp-seg button{border:none;background:none;padding:5px 14px;border-radius:8px;font:800 13px var(--ui-font);color:#6B7772;cursor:pointer}.sp-seg button.on{background:#fff;color:var(--g-main,#1A7A4A);box-shadow:0 1px 3px rgba(0,0,0,.12)}' +
+     '.sp-add{display:block;width:100%;margin-top:6px;padding:12px;border:1.5px dashed #BFD3C6;border-radius:14px;background:none;color:var(--g-main,#1A7A4A);font:800 13.5px var(--ui-font);cursor:pointer}' +
+     '.sp-tot{margin-top:12px;padding:11px 14px;border-radius:14px;background:#EAF5EE;color:var(--g-main,#1A7A4A);font:800 13px var(--ui-font);display:flex;justify-content:space-between}' +
+     '.sp-sec{font:800 11px var(--ui-font);letter-spacing:.06em;color:var(--text3);text-transform:uppercase;margin:14px 0 6px}' +
+     '.sp-opt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 14px;margin-bottom:9px;border-radius:16px;background:#fff;border:.5px solid rgba(60,60,67,.14);box-shadow:0 1px 3px rgba(0,0,0,.05);font:700 14.5px var(--ui-font);color:var(--ink,#111);cursor:pointer}.sp-opt small{display:block;font-weight:600;font-size:11.5px;color:var(--text3)}.sp-opt.on{border:1.5px solid var(--g-main,#1A7A4A)}.sp-opt .c{margin-left:auto;color:#B6BEBA}' +
+     '.rp-link{border:none;background:none;color:var(--g-dark,#0F5132);font-weight:800;font-size:13px;padding:8px 0;font-family:inherit;cursor:pointer}';
   document.head.appendChild(st);
 };
 /** A donde puede ir el ahorro automatico del cheque: Ahorro libre (por defecto), Fondo de emergencia o un ahorro con nombre.
@@ -2840,7 +2855,73 @@ FT.savingsDestOptions = function () {
   return out;
 };
 /** Datos de un destino; si ya no existe (se borro el fondo) cae en Ahorro libre. */
+/** Plataformas de inversion conocidas: las de tus posiciones, las que escribiste en el reparto y `extra` (p. ej. las del registro inicial). */
+FT.investPlatforms = function (extra) {
+  var seen = {}, out = [];
+  function add(n) { n = String(n || '').trim(); if (!n || n === 'Importado') return; var k = n.toLowerCase(); if (seen[k]) return; seen[k] = 1; out.push(n); }
+  ((FT.user() || {}).invPlatforms || []).forEach(add);
+  FT.investments('').forEach(function (i) { add(i.platform); });
+  (extra || []).forEach(add);
+  return out;
+};
+/** Partes del ahorro automatico: [{k, p}] con p = % del ahorro (suman 100). Sin reparto guardado, una sola parte: el destino de siempre. */
+FT.savingsParts = function (u) {
+  u = u || FT.user() || {};
+  var ps = Array.isArray(u.savingsParts) ? u.savingsParts.filter(function (p) { return p && p.k && isFinite(parseFloat(p.p)) && parseFloat(p.p) > 0; }) : [];
+  if (ps.length < 2) return [{ k: (ps[0] && ps[0].k) || u.savingsDest || 'libre', p: 100 }];
+  var out = ps.map(function (p) { return { k: String(p.k), p: Math.round(parseFloat(p.p) * 100) / 100 }; }), sum = 0;
+  for (var i = 0; i < out.length - 1; i++) sum += out[i].p;
+  if (sum > 100) { var f = 100 / sum; for (var j = 0; j < out.length - 1; j++) out[j].p = Math.floor(out[j].p * f * 100) / 100; sum = 0; for (var q2 = 0; q2 < out.length - 1; q2++) sum += out[q2].p; }
+  out[out.length - 1].p = Math.max(0, Math.round((100 - sum) * 100) / 100);
+  return out;
+};
+/** Texto corto del destino del ahorro automatico: el nombre, o "3 destinos". */
+FT.savingsDestLabel = function (u) {
+  var ps = FT.savingsParts(u), es = FT.lang === 'es';
+  return ps.length > 1 ? ps.length + (es ? ' destinos' : ' destinations') : FT.savingsDestInfo(ps[0].k).n;
+};
+/** Id de la posicion de aportes de una plataforma: 'ap_general' para Inversion general; con nombre, no distingue mayusculas y nunca choca con otro nombre. */
+FT._aporteKey = function (platform) {
+  var n = String(platform || '').trim().toLowerCase();
+  if (!n) return 'ap_general';
+  var h = 5381; for (var i = 0; i < n.length; i++) h = ((h * 33) ^ n.charCodeAt(i)) >>> 0;
+  return 'ap_p_' + (n.replace(/[^a-z0-9]+/g, '_').slice(0, 20) || 'x') + '_' + h.toString(36);
+};
+/** Suma `amount` a la posicion de aportes de una plataforma (una sola por plataforma; '' = Inversion general). Devuelve el id de la posicion. */
+FT.investAporte = function (platform, amount, date) {
+  platform = String(platform || '').trim(); amount = Math.round((parseFloat(amount) || 0) * 100) / 100;
+  var list = FT.investments(''), key = FT._aporteKey(platform);
+  var p = list.find(function (x) { return x.id === key; });
+  if (!p) { p = { id: key, ticker: platform || 'General', type: 'other', shares: 1, avgPrice: 0, curPrice: 0, amount: 0, platform: platform, aporte: true, modo: 'nueva', fecha: date || FT.todayISO(), addedBy: FT.userName(), addedAt: new Date().toISOString() }; list.push(p); }
+  var v = Math.round(((parseFloat(p.amount) || 0) + amount) * 100) / 100;
+  p.amount = v; p.avgPrice = v; p.curPrice = v; p.shares = 1;
+  FT.saveInvestments(list, '');
+  return key;
+};
+/** Resta de una posicion de aportes (al deshacer un cheque o mover dinero); si queda en 0 se quita. Nunca deja negativo. */
+FT.investAporteRemove = function (posId, amount) {
+  var list = FT.investments(''), want = parseFloat(amount) || 0, took = 0;
+  function takeFrom(p, n) {
+    var take = Math.min(n, parseFloat(p.amount) || 0), v = Math.round(((parseFloat(p.amount) || 0) - take) * 100) / 100;
+    if (v <= 0.005) { p._gone = true; } else { p.amount = v; p.avgPrice = v; p.curPrice = v; }
+    return take;
+  }
+  var p = list.find(function (x) { return x.id === posId; });
+  if (p) took += takeFrom(p, want);
+  // Si ese dinero ya se movio a otra plataforma con "Mover a...", lo que falta se resta de las demas posiciones de aportes
+  // (asi el total invertido baja lo mismo que el cheque deshecho y no se cuenta dos veces).
+  if (want - took > 0.004) {
+    list.filter(function (x) { return x.aporte && x.id !== posId && !x._gone; }).sort(function (a, b) { return (parseFloat(b.amount) || 0) - (parseFloat(a.amount) || 0); })
+      .forEach(function (x) { if (want - took > 0.004) took += takeFrom(x, want - took); });
+  }
+  FT.saveInvestments(list.filter(function (x) { return !x._gone; }), '');
+  return took;
+};
 FT.savingsDestInfo = function (k) {
+  if (/^inv:/.test(String(k || ''))) {
+    var pl = String(k).slice(4), es0 = FT.lang === 'es';
+    return { k: 'inv:' + pl, inv: true, platform: pl, ic: pl ? '🏦' : '📈', n: pl ? (es0 ? 'Inversión · ' : 'Investing · ') + pl : (es0 ? 'Inversión general' : 'General investing'), where: '', sub: '' };
+  }
   var l = FT.savingsDestOptions();
   return l.find(function (o) { return o.k === k; }) || l[0];
 };
@@ -2849,7 +2930,7 @@ FT.savingsDestInfo = function (k) {
 FT.repartoMount = function (el, o) {
   FT._rpCss();
   var es = FT.lang === 'es';
-  var st = { hp: o.hogar ? Math.max(0, Math.min(99, parseFloat(o.hp) || 0)) : 0, sp: Math.max(0, Math.min(50, parseFloat(o.sp) || 0)), a: !!o.a, lastSp: (parseFloat(o.sp) > 0 ? parseFloat(o.sp) : 20), dest: o.dest || 'libre' };
+  var st = { hp: o.hogar ? Math.max(0, Math.min(99, parseFloat(o.hp) || 0)) : 0, sp: Math.max(0, Math.min(50, parseFloat(o.sp) || 0)), a: !!o.a, lastSp: (parseFloat(o.sp) > 0 ? parseFloat(o.sp) : 20), dest: o.dest || 'libre', parts: (Array.isArray(o.parts) && o.parts.length > 1) ? o.parts.map(function (p) { return { k: p.k, p: p.p }; }) : null, plats: (o.plats || []).slice() };
   var pay0 = isFinite(parseFloat(o.pay)) ? parseFloat(o.pay) : 50, save0 = isFinite(parseFloat(o.save)) ? parseFloat(o.save) : 10;   // proporcion actual entre necesidades y ahorro del hogar
   if (pay0 + save0 <= 0) { pay0 = 50; save0 = 10; }
   var freqTxt = { weekly: es ? 'cada semana' : 'every week', biweekly: es ? 'cada 15 días' : 'every 2 weeks', monthly: es ? 'cada mes' : 'every month' }[o.freq] || (es ? 'cada pago' : 'each payday');
@@ -2861,21 +2942,100 @@ FT.repartoMount = function (el, o) {
   el.innerHTML = '<div class="rp-card"><div class="rp-coin"><span class="c">💵</span><div><b>' + FT.money(o.c) + '</b><small>' + (es ? 'tu cheque · ' : 'your paycheck · ') + freqTxt + '</small></div></div>' +
     '<div class="rp-bar"><i id="rpBh" style="background:#3B6FD4"></i><i id="rpBs" style="background:#E0A92B"></i><i id="rpBf" style="background:var(--g-main,#1A7A4A)"></i></div>' +
     (o.hogar ? row('#3B6FD4', '🏠 ' + (es ? 'Hogar' : 'Household'), es ? 'Lo que va a la casa de cada cheque' : 'What goes to the home from each paycheck', 'h') + ctl('hp', es ? 'Va a la casa' : 'To the home', 5, 95) : '') +
-    row('#E0A92B', '💰 ' + (es ? 'Ahorro automático' : 'Automatic savings'), es ? 'Se aparta solo, antes de gastar' : 'Set aside first, before spending', 's', '<button type="button" class="rp-sw" id="rpSwS" aria-label="' + (es ? 'Ahorro automático' : 'Automatic savings') + '"></button>') + ctl('sp', es ? 'De lo tuyo' : 'Of your share', 0, 50) + '<button type="button" class="rp-dest" id="rpDest"></button>' +
+    row('#E0A92B', '💰 ' + (es ? 'Ahorro automático' : 'Automatic savings') + '<button type="button" class="rp-help" data-help="1" aria-label="' + (es ? 'Cómo funciona' : 'How it works') + '">i</button>', es ? 'Se aparta solo, antes de gastar' : 'Set aside first, before spending', 's', '<button type="button" class="rp-sw" id="rpSwS" aria-label="' + (es ? 'Ahorro automático' : 'Automatic savings') + '"></button>') + ctl('sp', es ? 'De lo tuyo' : 'Of your share', 0, 50) + '<button type="button" class="rp-dest" id="rpDest"></button><button type="button" class="rp-split" id="rpSplit"></button>' +
     row('var(--g-main,#1A7A4A)', '👤 ' + (es ? 'Para ti' : 'For you'), es ? 'Lo que te queda para gastar' : 'What is left to spend', 'f') +
     (o.hogar ? '<button type="button" class="rp-link" data-adv="1">⚙️ ' + (es ? 'Avanzado' : 'Advanced') + ' ›</button><div class="rp-adv" id="rpAdv"><div class="rp-ctl" style="margin-left:0"><span style="flex:1">' + (es ? 'Del hogar: necesidades' : 'Household: needs') + '</span><b data-v="pay"></b><button type="button" class="rp-ed" data-ed="pay">✎</button></div><div class="rp-ctl" style="margin-left:0"><span style="flex:1">' + (es ? 'Del hogar: ahorro' : 'Household: savings') + '</span><b data-v="save"></b><button type="button" class="rp-ed" data-ed="save">✎</button></div></div>' : (o.hint ? '<p class="rp-hint">🏠 ' + (es ? 'Si compartes gastos con alguien, conectas tu hogar después y este cheque también se reparte con él.' : 'If you share expenses with someone, connect your household later and this paycheck is split with them too.') + '</p>' : '')) +
     '</div>' +
     '<div class="rp-card"><div class="rp-row" style="border:none;padding:0"><div class="n">🗓️ ' + (es ? 'Anotar mi cheque solo' : 'Log my paycheck automatically') + '<small>' + (es ? 'La app lo registra el día que te pagan, sin que abras nada' : 'The app logs it on payday, without you opening anything') + '</small></div><button type="button" class="rp-sw" id="rpSwA" aria-label="' + (es ? 'Registro automático' : 'Automatic logging') + '"></button></div></div>';
   function q(s) { return el.querySelector(s); }
-  function openDest() {
-    var opts = FT.savingsDestOptions();
-    var h = opts.map(function (op) {
-      var on = op.k === st.dest;
-      return '<button type="button" class="tap" data-dk="' + _escH(op.k) + '" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:13px 14px;margin-bottom:10px;border-radius:16px;background:#fff;font-family:inherit;color:var(--ink);cursor:pointer;border:' + (on ? '1.5px solid var(--g-main)' : '.5px solid rgba(60,60,67,.14)') + ';box-shadow:' + (on ? '0 0 0 3px var(--g-light),0 10px 20px -14px rgba(15,81,50,.45)' : '0 10px 20px -14px rgba(20,20,30,.3),0 1px 3px rgba(20,20,30,.07)') + '"><span style="font-size:24px">' + op.ic + '</span><span style="flex:1;min-width:0"><span style="display:block;font-weight:800;font-size:14px">' + _escH(op.n) + '</span><span style="display:block;font-size:11.5px;color:var(--text3);margin-top:1px">' + _escH(op.sub) + '</span></span><span style="width:22px;height:22px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;color:#fff;border:2px solid ' + (on ? 'var(--g-main)' : '#c9d3cd') + ';background:' + (on ? 'var(--g-main)' : '#fff') + '">' + (on ? '✓' : '') + '</span></button>';
-    }).join('') + '<div style="font-size:11.5px;color:var(--text3);text-align:center;margin:4px 0 12px">' + (es ? '¿Invertir? Se programa después en <b>Programados</b>.' : 'Investing? Schedule it later in <b>Scheduled</b>.') + '</div>';
-    FT.sheet({ title: es ? '¿A dónde va tu ahorro automático?' : 'Where does your automatic savings go?', html: h, onOpen: function (body) {
-      body.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-dk]'); if (!b) return; st.dest = b.getAttribute('data-dk'); FT.closeTop(); draw(); });
+  function fmtS() { return o.c * (1 - st.hp / 100) * st.sp / 100; }
+  function pickDest(cur, cb, hideKeys) {
+    var opts = FT.savingsDestOptions(), plats = FT.investPlatforms(st.plats);
+    function opt(k, ic, n, sub) { var on = k === cur; return '<button type="button" class="sp-opt tap' + (on ? ' on' : '') + '" data-dk="' + _escH(k) + '"><span style="font-size:20px">' + ic + '</span><div>' + _escH(n) + (sub ? '<small>' + _escH(sub) + '</small>' : '') + '</div>' + (on ? '<span class="c" style="color:var(--g-main)">✓</span>' : '') + '</button>'; }
+    var hide = (hideKeys || []).map(function (x) { return String(x).toLowerCase(); });
+    var h = '<div class="sp-sec" style="margin-top:2px">' + (es ? 'Ahorros' : 'Savings') + '</div>' +
+      opts.filter(function (op) { return hide.indexOf(op.k.toLowerCase()) < 0 || op.k === cur; }).map(function (op) { return opt(op.k, op.ic, op.n, (op.where ? (es ? 'Dentro de ' : 'Inside ') + op.where + ' · ' : '') + (op.sub ? op.sub.replace(/^.* · /, '') : '')); }).join('') +
+      '<div class="sp-sec">' + (es ? 'Inversión' : 'Investing') + '</div>' +
+      [''].concat(plats).filter(function (p) { return hide.indexOf(('inv:' + p).toLowerCase()) < 0 || ('inv:' + p) === cur; }).map(function (p) { return opt('inv:' + p, p ? '🏦' : '📈', p || (es ? 'Inversión general' : 'General investing'), p ? '' : (es ? 'Sin plataforma: la ordenas después' : 'No platform: sort it later')); }).join('') +
+      '<button type="button" class="sp-opt tap" data-dk="__new" style="border-style:dashed;color:var(--g-main)"><span style="font-size:20px">＋</span><div>' + (es ? 'Otra plataforma…' : 'Another platform…') + '</div></button>';
+    var sh = FT.sheet({ title: es ? '¿A dónde va esta parte?' : 'Where does this part go?', html: h, onOpen: function (body) {
+      body.addEventListener('click', function (e) {
+        var b = e.target.closest && e.target.closest('[data-dk]'); if (!b) return;
+        var k = b.getAttribute('data-dk');
+        if (k === '__new') { FT.closeTop(); askPlatform(function (name) { var ex = FT.investPlatforms(st.plats).filter(function (x) { return x.toLowerCase() === name.toLowerCase(); })[0]; if (ex) name = ex; else st.plats.push(name); cb('inv:' + name); }); return; }
+        FT.closeTop(); cb(k);
+      });
     } });
+    return sh;
+  }
+  function askPlatform(done) {
+    FT.modal({ title: es ? 'Nombre de la plataforma' : 'Platform name', saveLabel: es ? 'Listo' : 'Done', cancelLabel: es ? 'Cancelar' : 'Cancel',
+      html: '<div class="ft-field"><label>' + (es ? 'Por ejemplo: Fidelity, SoFi, 401k' : 'For example: Fidelity, SoFi, 401k') + '</label><input id="rpPlat" maxlength="30" autocomplete="off"></div>',
+      onOpen: function (body) { var i = body.querySelector('#rpPlat'); if (i) setTimeout(function () { i.focus(); }, 60); },
+      onSave: function (body) { var n = String(body.querySelector('#rpPlat').value || '').replace(/[<>]/g, '').trim().slice(0, 30); if (!n) { FT.toast(es ? 'Escribe el nombre' : 'Type the name'); return true; } done(n); } });
+  }
+  function openDest() { pickDest(st.dest, function (k) { st.dest = k; draw(); }); }
+  function openSplit() {
+    var S = fmtS(), unit = '$', rows = st.parts ? st.parts.map(function (p) { return { k: p.k, p: p.p }; }) : [{ k: st.dest, p: 100 }];
+    function fix() { var sum = 0; for (var i = 0; i < rows.length - 1; i++) sum += rows[i].p; rows[rows.length - 1].p = Math.max(0, Math.round((100 - sum) * 100) / 100); }
+    fix();
+    var box = null;
+    function val(p) { return unit === '$' ? Math.round(S * p) / 100 : p; }
+    function sub(p) { return unit === '$' ? pf(p) + '%' : FT.money(Math.round(S * p) / 100); }
+    function html() {
+      var last = rows.length - 1;
+      return '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><div style="font:600 12.5px var(--ui-font);color:var(--text2)">' + (es ? 'Total a repartir ' : 'Total to split ') + '<b style="color:var(--ink)">' + FT.money(S) + '</b>' + (es ? ' por cheque' : ' per paycheck') + '</div><div class="sp-seg"><button type="button" data-u="$" class="' + (unit === '$' ? 'on' : '') + '">$</button><button type="button" data-u="%" class="' + (unit === '%' ? 'on' : '') + '">%</button></div></div>' +
+        rows.map(function (r, i) {
+          var d = FT.savingsDestInfo(r.k), isRest = i === last;
+          return '<div class="sp-row"><span class="ic">' + d.ic + '</span><div class="n" data-chg="' + i + '">' + _escH(d.n) + (isRest ? '<small>' + (es ? 'El resto, se calcula solo' : 'The rest, calculated for you') + '</small>' : '') + '</div>' +
+            (isRest ? '<div class="v">' + (unit === '$' ? FT.money(val(r.p)) : pf(r.p) + '%') + '<small>' + sub(r.p) + '</small></div>'
+              : '<div class="v"><div style="display:flex;align-items:center;justify-content:flex-end;gap:3px">' + (unit === '$' ? '<span style="font:800 15px var(--ui-font);color:var(--text3)">$</span>' : '') + '<input class="sp-in" inputmode="decimal" data-i="' + i + '" value="' + pf(val(r.p)) + '" aria-label="' + _escH(d.n) + '">' + (unit === '%' ? '<span style="font:800 15px var(--ui-font);color:var(--text3)">%</span>' : '') + '</div><small>' + sub(r.p) + '</small></div><button type="button" class="sp-x" data-del="' + i + '" aria-label="' + (es ? 'Quitar' : 'Remove') + '">✕</button>') + '</div>';
+        }).join('') +
+        '<button type="button" class="sp-add" data-add="1">' + (es ? '+ Agregar otra parte' : '+ Add another part') + '</button>' +
+        '<div class="sp-tot"><span>' + (es ? 'Todo repartido ✓' : 'All split ✓') + '</span><span>' + FT.money(S) + (es ? ' de ' : ' of ') + FT.money(S) + '</span></div>';
+    }
+    function paint() { box.innerHTML = html(); }
+    function commit() {
+      var seen = {}, out = [];
+      rows.forEach(function (r) { var lk = r.k.toLowerCase(); if (seen[lk] != null) out[seen[lk]].p += r.p; else { seen[lk] = out.length; out.push({ k: r.k, p: r.p }); } });
+      if (out.length > 1) { var sm = 0; for (var i = 0; i < out.length - 1; i++) { out[i].p = Math.round(out[i].p * 100) / 100; sm += out[i].p; } out[out.length - 1].p = Math.max(0, Math.round((100 - sm) * 100) / 100); st.parts = out; st.dest = out[out.length - 1].k; }
+      else { st.parts = null; st.dest = out[0].k; }
+      draw();
+    }
+    FT.sheet({ title: es ? 'Repartir mi ahorro' : 'Split my savings', html: '<div id="spBox"></div>', actions: [{ label: es ? 'Listo' : 'Done', primary: true, onClick: commit }],
+      onOpen: function (body) {
+        box = body.querySelector('#spBox'); paint();
+        box.addEventListener('change', function (e) {
+          var i = e.target.getAttribute && e.target.getAttribute('data-i'); if (i == null) return; i = +i;
+          var n = parseFloat(String(e.target.value).replace(',', '.')); if (!isFinite(n) || n < 0) n = val(rows[i].p);
+          var p = unit === '$' ? (S > 0 ? n / S * 100 : 0) : n, others = 0;
+          rows.forEach(function (r, j) { if (j !== i && j < rows.length - 1) others += r.p; });
+          rows[i].p = Math.max(0, Math.min(100 - others, Math.round(p * 100) / 100)); fix(); paint();
+        });
+        box.addEventListener('click', function (e) {
+          var t = e.target.closest ? e.target.closest('button,[data-chg]') : null; if (!t) return;
+          if (t.getAttribute('data-u')) { unit = t.getAttribute('data-u'); paint(); return; }
+          if (t.getAttribute('data-del') != null) { rows.splice(+t.getAttribute('data-del'), 1); fix(); paint(); return; }
+          if (t.getAttribute('data-add')) {
+            pickDest('', function (k) {
+              if (rows.some(function (r) { return r.k.toLowerCase() === k.toLowerCase(); })) { FT.toast(es ? 'Ya está en la lista' : 'Already in the list'); return; }
+              var rest = rows[rows.length - 1].p, give = Math.round(rest / 2 * 100) / 100;
+              rows.splice(rows.length - 1, 0, { k: k, p: give }); fix(); paint();
+            }, rows.map(function (r) { return r.k; }));
+            return;
+          }
+          var c = t.getAttribute('data-chg');
+          if (c != null) pickDest(rows[+c].k, function (k) { if (rows.some(function (r, j) { return r.k.toLowerCase() === k.toLowerCase() && j !== +c; })) { FT.toast(es ? 'Ya está en la lista' : 'Already in the list'); return; } rows[+c].k = k; paint(); }, rows.map(function (r) { return r.k; }));
+        });
+      } });
+  }
+  function openHelp() {
+    var S = fmtS(), c = o.c;
+    FT.sheet({ title: es ? '¿Cómo funciona?' : 'How does it work?', html:
+      '<p style="margin:0 0 10px;font-size:14px;line-height:1.5">' + (es ? 'Cada vez que anotas tu cheque, la app aparta <b>primero</b> una parte para ti. Tú decides cuánta y a dónde va.' : 'Each time you log your paycheck, the app sets aside a part for you <b>first</b>. You decide how much and where it goes.') + '</p>' +
+      '<div style="background:#F2F5F3;border-radius:14px;padding:12px 14px;font-size:13.5px;line-height:1.55"><b>' + (es ? 'Ejemplo' : 'Example') + '</b><br>' + (es ? 'Tu cheque: ' : 'Your paycheck: ') + FT.money(c) + '<br>' + (es ? 'Apartas ' : 'You set aside ') + pf(st.sp) + '% = <b>' + FT.money(S) + '</b><br>' +
+      (es ? 'Con “Repartir en varias partes” puedes mandar, por ejemplo: $28 a Emergencia, $150 a Fidelity y el resto a Ahorro libre.' : 'With “Split into parts” you can send, for example: $28 to Emergency, $150 to Fidelity and the rest to Free savings.') + '</div>' +
+      '<ul style="margin:12px 0 0;padding-left:18px;font-size:13.5px;line-height:1.6;color:var(--text2)"><li>' + (es ? 'Toca el <b>monto</b> o el <b>%</b> para escribirlo. El otro se ajusta solo.' : 'Tap the <b>amount</b> or the <b>%</b> to type it. The other adjusts itself.') + '</li><li>' + (es ? '¿Todavía no sabes en qué plataforma invertir? Elige <b>Inversión general</b> y la ordenas después.' : 'Not sure which platform yet? Pick <b>General investing</b> and sort it later.') + '</li></ul>' });
   }
   function draw() {
     var r = parts(), sp = split();
@@ -2883,16 +3043,29 @@ FT.repartoMount = function (el, o) {
     q('#rpsA').textContent = FT.money(r.s); q('#rpfA').textContent = FT.money(r.f);
     q('[data-v=sp]').textContent = pf(st.sp) + '%'; q('[data-r=sp]').value = Math.round(st.sp);
     q('[data-ctl=sp]').style.display = st.sp > 0 ? '' : 'none';
-    var db = q('#rpDest'), di = FT.savingsDestInfo(st.dest); st.dest = di.k;
+    var db = q('#rpDest'), di = FT.savingsDestInfo(st.dest); if (!st.parts) st.dest = di.k;
     db.style.display = st.sp > 0 ? '' : 'none';
-    db.innerHTML = '<span class="l">' + (es ? 'Va a' : 'Goes to') + '</span><span class="v">' + di.ic + ' ' + _escH(di.n) + (di.where ? ' <small>· ' + _escH(di.where) + '</small>' : '') + '</span><span class="c">›</span>';
+    if (st.parts) db.innerHTML = '<span class="l">' + (es ? 'Va a' : 'Goes to') + '</span><span class="v">' + st.parts.map(function (p) { return FT.savingsDestInfo(p.k).ic; }).join(' ') + ' ' + (es ? 'Repartido en ' + st.parts.length + ' partes' : 'Split in ' + st.parts.length + ' parts') + '</span><span class="c">›</span>';
+    else db.innerHTML = '<span class="l">' + (es ? 'Va a' : 'Goes to') + '</span><span class="v">' + di.ic + ' ' + _escH(di.n) + (di.where ? ' <small>· ' + _escH(di.where) + '</small>' : '') + '</span><span class="c">›</span>';
+    var sb = q('#rpSplit'); sb.style.display = st.sp > 0 ? '' : 'none'; sb.textContent = st.parts ? (es ? 'Editar el reparto ›' : 'Edit the split ›') : (es ? 'Repartir en varias partes ›' : 'Split into several parts ›');
+    q('#rpsA').classList.add('rp-amt');
     q('#rpSwS').classList.toggle('on', st.sp > 0); q('#rpSwA').classList.toggle('on', st.a);
     q('#rpBh').style.width = (o.c > 0 ? r.h / o.c * 100 : 0) + '%'; q('#rpBs').style.width = (o.c > 0 ? r.s / o.c * 100 : 0) + '%'; q('#rpBf').style.width = (o.c > 0 ? r.f / o.c * 100 : 0) + '%';
   }
   el.addEventListener('input', function (e) { var k = e.target.getAttribute && e.target.getAttribute('data-r'); if (!k) return; st[k] = parseFloat(e.target.value) || 0; if (k === 'sp' && st.sp > 0) st.lastSp = st.sp; draw(); });
   el.addEventListener('click', function (e) {
+    var am = e.target.closest ? e.target.closest('#rpsA') : null;
+    if (am && !am.querySelector('input')) {
+      var base = o.c * (1 - st.hp / 100), inp = document.createElement('input'); inp.className = 'rp-pin'; inp.setAttribute('inputmode', 'decimal'); inp.value = pf(fmtS());
+      am.textContent = ''; am.appendChild(inp); inp.focus(); inp.select();
+      var fin = function () { var n = parseFloat(String(inp.value).replace(',', '.')); if (isFinite(n) && base > 0) { st.sp = Math.max(0, Math.min(50, Math.round(n / base * 10000) / 100)); if (st.sp > 0) st.lastSp = st.sp; } draw(); };
+      inp.onblur = fin; inp.onkeydown = function (ev) { if (ev.key === 'Enter') inp.blur(); };
+      return;
+    }
     var t = e.target.closest ? e.target.closest('button') : null; if (!t) return;
-    if (t.id === 'rpDest') { openDest(); return; }
+    if (t.getAttribute('data-help')) { openHelp(); return; }
+    if (t.id === 'rpSplit') { openSplit(); return; }
+    if (t.id === 'rpDest') { if (st.parts) openSplit(); else openDest(); return; }
     if (t.id === 'rpSwS') { if (st.sp > 0) st.sp = 0; else st.sp = st.lastSp || 20; draw(); return; }
     if (t.id === 'rpSwA') { st.a = !st.a; draw(); return; }
     if (t.getAttribute('data-adv')) { var a = q('#rpAdv'); a.classList.toggle('show'); t.textContent = '⚙️ ' + (es ? 'Avanzado' : 'Advanced') + (a.classList.contains('show') ? ' ˅' : ' ›'); return; }
@@ -2912,7 +3085,7 @@ FT.repartoMount = function (el, o) {
     i.onblur = done; i.onkeydown = function (ev) { if (ev.key === 'Enter') i.blur(); };
   });
   draw();
-  return { get: function () { var sp = split(); return { hp: st.hp, sp: st.sp, a: st.a, pay: sp.pay, save: sp.save, dest: st.dest }; } };
+  return { get: function () { var sp = split(); return { hp: st.hp, sp: st.sp, a: st.a, pay: sp.pay, save: sp.save, dest: st.dest, parts: st.parts ? st.parts.map(function (p) { return { k: p.k, p: p.p }; }) : null, plats: st.plats.slice() }; } };
 };
 /** Guarda el reparto: % de ahorro automatico (reajusta necesidades/gustos en la misma proporcion), registro automatico y, con hogar, el % del hogar. */
 FT.saveReparto = function (v) {
@@ -2924,6 +3097,8 @@ FT.saveReparto = function (v) {
   var hp = conn ? Math.max(0, Math.min(99, FT.hogarPayPct() + FT.hogarSavePct())) : 0;
   var base = conn ? income * (100 - hp) / 100 : income;
   u.savingsDest = v.dest || 'libre';
+  if (Array.isArray(v.parts) && v.parts.length > 1) u.savingsParts = v.parts.map(function (p) { return { k: String(p.k), p: p.p }; }); else delete u.savingsParts;
+  if (Array.isArray(v.plats) && v.plats.length) { var pl0 = u.invPlatforms || []; v.plats.forEach(function (n) { if (pl0.indexOf(n) < 0) pl0.push(n); }); u.invPlatforms = pl0; }
   u.savingsPct = sp; u.needsPct = np; u.wantsPct = wp; u.payAuto = !!v.a;
   u.needs = Math.round(base * np / 100); u.wants = Math.round(base * wp / 100); u.savings = Math.round(base * sp / 100);
   FT.saveUser(u);
@@ -2945,7 +3120,7 @@ FT.openReparto = function (o) {
       else FT.toast(sent ? (es ? '📨 Guardado. El % del hogar cambia cuando tu pareja lo acepte' : '📨 Saved. The household % changes once your partner accepts') : (es ? '✅ Reparto guardado' : '✅ Split saved'));
       if (o.onDone) o.onDone();
     },
-    onOpen: function (body) { ctl = FT.repartoMount(body.querySelector('#rpMount'), { c: FT.expectedCheque() || 1000, hogar: conn, hp: pay + save, pay: pay, save: save, sp: u.savingsPct != null ? u.savingsPct : 20, a: !!u.payAuto, dest: u.savingsDest || 'libre', freq: u.payFreq || 'weekly' }); }
+    onOpen: function (body) { ctl = FT.repartoMount(body.querySelector('#rpMount'), { c: FT.expectedCheque() || 1000, hogar: conn, hp: pay + save, pay: pay, save: save, sp: u.savingsPct != null ? u.savingsPct : 20, a: !!u.payAuto, dest: u.savingsDest || 'libre', parts: FT.savingsParts(u).length > 1 ? FT.savingsParts(u) : null, freq: u.payFreq || 'weekly' }); }
   });
   return ov;
 };
@@ -2962,7 +3137,7 @@ FT.undoAutoCheque = function () {
   var n = FT.autoChequeNotice(); if (!n) return false;
   (n.ids || []).forEach(function (id) {
     var row = FT.cheques().find(function (c) { return String(c.id) === String(id); }); if (!row) return;
-    [row.autoSavId].concat(row.repIds || []).forEach(function (x) { if (x) FT.deleteTx(x); });
+    [row.autoSavId].concat(row.autoSavIds || [], row.repIds || []).forEach(function (x) { if (x) FT.deleteTx(x); });
     if (row.txId) FT.deleteTx(row.txId);
   });
   var u = FT.user(); u.payAuto = false; FT.saveUser(u);
@@ -3115,16 +3290,33 @@ FT.recordCheque = function (o) {
       // entró al fondo. El dinero llega directo a la bóveda: sube el
       // apartado (y el total de la cuenta), el disponible no se toca.
       // Destino elegido por el usuario (Ahorro libre, Emergencia o un ahorro con nombre); si ya no existe cae en Ahorro libre.
-      var sdest = FT.savingsDestInfo(u.savingsDest), sNote = es ? 'Págate primero (automático del cheque)' : 'Pay yourself first (automatic from paycheck)';
-      autoDestName = sdest.n;
-      if (sdest.k === 'emerg') FT.addEmergency({ id: savId, amount: autoSaved, date: fecha, note: sNote, _noAcctMove: true });
-      else FT.addSavings({ id: savId, amount: autoSaved, date: fecha, note: sNote, _noAcctMove: true, fundId: sdest.fundId });
-      var d2 = FT.data();
-      d2.transactions.push({ id: savId, type: 'ahorro', desc: es ? 'Ahorro automático del cheque' : 'Automatic paycheck savings', amount: autoSaved, date: fecha, cat: sdest.k === 'emerg' ? '🛡️ Emergencia' : '💰 Ahorro', dest: sdest.k === 'emerg' ? 'emergencia' : 'libre', createdBy: FT.userName() });
-      FT.set(K.data, d2);
+      var sNote = es ? 'Págate primero (automático del cheque)' : 'Pay yourself first (automatic from paycheck)';
+      // Partes: una sola (el destino de siempre) o varias (p. ej. Emergencia + Fidelity + Ahorro libre); la ultima recibe el redondeo.
+      var parts = FT.savingsParts(u), given = 0, names = [];
+      parts.forEach(function (pt, pi) {
+        var amt = pi === parts.length - 1 ? Math.max(0, Math.round((autoSaved - given) * 100) / 100) : Math.floor(autoSaved * pt.p + 1e-9) / 100;
+        given += amt;
+        if (amt <= 0.004) return;
+        var pid = pi === 0 ? savId : nextId(), sd = FT.savingsDestInfo(pt.k);
+        names.push(sd.n);
+        if (sd.inv) {
+          var posId = FT.investAporte(sd.platform, amt, fecha);
+          var dI = FT.data();
+          dI.transactions.push({ id: pid, type: 'inversion', desc: (es ? 'Aporte del cheque' : 'Paycheck contribution') + (sd.platform ? ' · ' + sd.platform : ''), amount: amt, date: fecha, cat: '📈 Inversión', createdBy: FT.userName(), fromInvPage: true, aporteOf: posId });
+          FT.set(K.data, dI);
+        } else {
+          if (sd.k === 'emerg') FT.addEmergency({ id: pid, amount: amt, date: fecha, note: sNote, _noAcctMove: true });
+          else FT.addSavings({ id: pid, amount: amt, date: fecha, note: sNote, _noAcctMove: true, fundId: sd.fundId });
+          var d2 = FT.data();
+          d2.transactions.push({ id: pid, type: 'ahorro', desc: es ? 'Ahorro automático del cheque' : 'Automatic paycheck savings', amount: amt, date: fecha, cat: sd.k === 'emerg' ? '🛡️ Emergencia' : '💰 Ahorro', dest: sd.k === 'emerg' ? 'emergencia' : 'libre', createdBy: FT.userName() });
+          FT.set(K.data, d2);
+        }
+        (chequeRow.autoSavIds = chequeRow.autoSavIds || []).push(pid);
+      });
+      autoDestName = names.length > 2 ? names.length + (es ? ' destinos' : ' destinations') : names.join(' + ');
     }
     chequeRow.autoSaved = autoSaved;
-    if (autoSaved > 0) chequeRow.autoSavId = savId;   // para poder deshacer el cheque completo
+    if (autoSaved > 0) chequeRow.autoSavId = savId;   // para poder deshacer el cheque completo (autoSavIds trae todas las partes)
     // Reparto a fondos de Ahorro libre AHORA automático (15-oct-2026, a
     // petición de Ramón: "se debe de dejar de manera autónoma" -- revierte
     // la decisión original de Etapa 2, "el reparto nunca es silencioso").

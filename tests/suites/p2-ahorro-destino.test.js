@@ -49,7 +49,7 @@ module.exports = async function (t, lib) {
   t.check('la hoja muestra la linea "Va a" con Ahorro libre', !!btn && /Va a/.test(btn.textContent) && /Ahorro libre/.test(btn.textContent), btn && btn.textContent);
   lib.click(r.w, btn); await lib.sleep(250);
   var opts = d.querySelectorAll('[data-dk]');
-  t.check('la lista ofrece Ahorro libre, Emergencia y Viaje', opts.length === 3 && /mergencia/i.test(opts[1].textContent) && /Viaje/.test(opts[2].textContent), opts.length);
+  t.check('la lista ofrece Ahorro libre, Emergencia, Viaje, Inversion general y Otra plataforma', opts.length === 5 && /mergencia/i.test(opts[1].textContent) && /Viaje/.test(opts[2].textContent), opts.length);
   lib.click(r.w, opts[1]); await lib.sleep(250);
   t.check('elegir Emergencia cambia la linea', /mergencia/i.test(d.getElementById('rpDest').textContent));
   t.check('la lista se cierra y la hoja sigue abierta', !d.querySelector('[data-dk]') && !!d.getElementById('rpDest'));

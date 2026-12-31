@@ -582,9 +582,9 @@ function renderPlan() {
   // Reparto visual del cheque (aprobado por simulacion): conserva lo que el usuario movio si regresa y vuelve a entrar
   var rpEl = document.getElementById('wReparto');
   if (rpEl) {
-    if (W._rp) { var prev = W._rp.get(); W.savePct = prev.sp; W.payAuto = prev.a; W.savDest = prev.dest; }
+    if (W._rp) { var prev = W._rp.get(); W.savePct = prev.sp; W.payAuto = prev.a; W.savDest = prev.dest; W.savParts = prev.parts; W.platforms = prev.plats; }
     var chk = W.freq === 'weekly' ? 4 : W.freq === 'biweekly' ? 2 : 1;
-    W._rp = FT.repartoMount(rpEl, { c: Math.round(W.income / chk), hogar: false, hint: true, sp: W.savePct != null ? W.savePct : 20, a: !!W.payAuto, dest: W.savDest || 'libre', freq: W.freq });
+    W._rp = FT.repartoMount(rpEl, { c: Math.round(W.income / chk), hogar: false, hint: true, sp: W.savePct != null ? W.savePct : 20, a: !!W.payAuto, dest: W.savDest || 'libre', parts: W.savParts || null, plats: W.platforms || [], freq: W.freq });
   }
   var nm = (document.getElementById('wName').value || '').trim().split(' ')[0] || (googleUser.name || '').split(' ')[0];
   var t = document.getElementById('wReadyTitle');
@@ -677,7 +677,7 @@ function doFinishSetup() {
   // Lo que el usuario dejo en el reparto visual (ahorro automatico y registro automatico); necesidades y gustos se reajustan en la misma proporcion
   if (W._rp) {
     var rpv = W._rp.get(), rest = 100 - rpv.sp;
-    savingsPct = rpv.sp; W.payAuto = rpv.a; W.savDest = rpv.dest;
+    savingsPct = rpv.sp; W.payAuto = rpv.a; W.savDest = rpv.dest; W.savParts = rpv.parts; W.platforms = rpv.plats;
     var nn = needsPct, ww = wantsPct;
     needsPct = (nn + ww) > 0 ? Math.round(rest * nn / (nn + ww) * 10) / 10 : rest; wantsPct = Math.round((rest - needsPct) * 10) / 10;
   }
@@ -685,7 +685,7 @@ function doFinishSetup() {
   var user = {
     name: name, email: W.email || googleUser.email || '', photo: W.avatar || '',
     income: W.income, currency: W.currency, numFormat: W.currency === 'COP' ? 'latam' : 'us', lang: W.lang, report: W.report,
-    payFreq: W.freq, payDay: W.payDay, payAuto: W.payAuto, savingsDest: W.savDest || 'libre', payAnchor: W.freq === 'biweekly' ? (W.payAnchor || '') : '',
+    payFreq: W.freq, payDay: W.payDay, payAuto: W.payAuto, savingsDest: W.savDest || 'libre', savingsParts: W.savParts || undefined, invPlatforms: (W.platforms && W.platforms.length) ? W.platforms : undefined, payAnchor: W.freq === 'biweekly' ? (W.payAnchor || '') : '',
     // 15-oct-2026: antes guardaba savingsPct:20 fijo (ignorando el metodo
     // que de verdad elegiste en el wizard) y nunca guardaba needsPct/
     // wantsPct -- savingsPct en particular no es solo cosmetico, lo usa
