@@ -856,7 +856,7 @@ FT.checkingAccountsScreen = function (isHogar) {
       // Cuentas como base (Fase 1/3): con fondos vinculados se muestra Total → Apartado → Disponible (espejo del modelo SoFi).
       var vaults = FT.accountVaults(c.id);
       var libre = FT.accountFree(c), apartado = FT.accountEarmarked(c.id), total = libre + apartado;
-      var ico = c.kind === 'cash' ? '💵' : c.kind === 'other' ? '➕' : '🏦';
+      var ico = c.kind === 'cash' ? '💵' : c.kind === 'other' ? '➕' : c.kind === 'savings' ? '🐷' : c.kind === 'invest' ? '📈' : '🏦';
       var chips = [];
       if (!isHogar && c.id === defId) chips.push('⭐ ' + (L ? 'Predeterminada' : 'Default'));
       if (vaults.length) chips.push('🔗 ' + vaults.length + ' ' + (L ? 'apartado(s)' : 'vault(s)'));
@@ -1001,7 +1001,7 @@ function _openCuentaForm(isHogar) {
   var L = FT.lang === 'es';
   FT.modal({
     title: isHogar ? (L ? 'Nueva cuenta conjunta' : 'New joint account') : (L ? 'Nueva cuenta personal' : 'New personal account'),
-    html: '<div class="ft-field"><label>' + (L ? 'Tipo' : 'Type') + '</label><select id="ctKind"><option value="checking">🏦 ' + (L ? 'Cuenta de cheques' : 'Checking account') + '</option><option value="cash">💵 ' + (L ? 'Efectivo' : 'Cash') + '</option><option value="other">➕ ' + (L ? 'Otra cuenta' : 'Other account') + '</option></select></div>' +
+    html: '<div class="ft-field"><label>' + (L ? 'Tipo' : 'Type') + '</label><select id="ctKind"><option value="checking">🏦 ' + (L ? 'Cuenta de cheques' : 'Checking account') + '</option><option value="savings">🐷 ' + (L ? 'Cuenta de ahorros' : 'Savings account') + '</option><option value="invest">📈 ' + (L ? 'Cuenta de inversión' : 'Investment account') + '</option><option value="cash">💵 ' + (L ? 'Efectivo' : 'Cash') + '</option><option value="other">➕ ' + (L ? 'Otra cuenta' : 'Other account') + '</option></select></div>' +
       '<div class="ft-field"><label>' + (L ? 'Nombre' : 'Name') + '</label><input id="ctName" placeholder="' + (isHogar ? (L ? 'Ej. Cuenta conjunta' : 'E.g. Joint account') : (L ? 'Ej. Mi checking' : 'E.g. My checking')) + '"></div>' + (isHogar ? '<div id="ctWarn"></div>' : '') +
       '<div class="ft-field"><label>' + (L ? 'Saldo actual' : 'Current balance') + '</label><input id="ctAmt" inputmode="decimal" placeholder="$0"></div>' +
       '<p style="font-size:10.5px;color:var(--text3)">' + (L ? '¿Tarjeta de crédito o préstamo? Eso es una deuda: agrégala en Deudas.' : 'Credit card or loan? That is a debt: add it in Debts.') + '</p>',
@@ -1035,6 +1035,7 @@ function _openCuentaForm(isHogar) {
     }
   });
 }
+FT._openCuentaForm = _openCuentaForm;
 /** Regla de reparto (monto fijo o %) para una cuenta de cheques conjunta --
  *  mismo patrón que las reglas de fondos de Ahorro libre. Solo aplica a
  *  cuentas de hogar (FT.suggestCheckingAllocation solo mira hogar:true) --
@@ -4359,6 +4360,8 @@ FT.addEntry = function (o) {
   // Fecha futura en un gasto o ingreso => queda PENDIENTE: no mueve la cuenta
   // ni cuenta en el presupuesto hasta ese día (ver FT.isPending / applyPendingTxs).
   var future = (o.type === 'gasto' || o.type === 'ingreso') && String(o.date) > FT.todayISO();
+  // Pago desde un fondo (Ahorro libre / Emergencia): solo gastos de hoy o pasados y que el fondo cubra. Si no, no se registra nada (la pantalla ya avisa).
+  if (o.type === 'gasto' && o.fundSource && (future || FT.paySourceBalance(o.fundSource) + 0.005 < amount)) return null;
   var id = Date.now();
   var entry = {
     id: id, type: o.type, desc: o.desc, amount: amount, date: o.date, note: o.note || '', cat: cat,
@@ -4433,6 +4436,11 @@ FT.addEntry = function (o) {
   if (future) {
     entry.pendiente = true;
     if (o.checkingAccountId) { entry.checkingAccountId = o.checkingAccountId; entry.acctPending = true; if (o.type === 'ingreso') entry.acctCredited = true; }
+  } else if (o.type === 'gasto' && o.fundSource) {
+    // mismo mecanismo que un abono de deuda pagado desde un fondo: el retiro lleva el mismo id que el gasto y FT.deleteTx lo revierte
+    var fsP = { id: id, amount: amount, date: o.date, tipo: 'retiro', note: o.desc, cat: cat, _noAcctMove: true };
+    if (o.fundSource.type === 'emerg') FT.addEmergency(fsP); else { fsP.fundId = o.fundSource.id; FT.addSavings(fsP); }
+    entry.fundSource = o.fundSource.type === 'emerg' ? { type: 'emerg' } : { type: 'fund', id: o.fundSource.id };
   } else if ((o.type === 'gasto' || o.type === 'suscripcion') && o.checkingAccountId) {
     FT.deductChecking(o.checkingAccountId, amount, o.date);
     entry.checkingAccountId = o.checkingAccountId; // para poder devolver el saldo si se borra este movimiento
@@ -4567,6 +4575,57 @@ function renderAcctStatus(body, getAmount, onMoved) {
   }
 }
 
+/** Origenes de pago de un gasto (31-dic-2026, pedido de Ramon): cuentas personales, cuentas conjuntas y fondos (Ahorro libre, Emergencia). Los valores de cuenta son el id tal cual (compatibilidad); fondos = 'fund:<id>', Emergencia = 'emerg:'. Devuelve optgroups HTML. */
+FT.paySourceOptions = function (o) {
+  o = o || {};
+  var es = FT.lang === 'es', all = FT.checking();
+  var mine = all.filter(function (a) { return !a.hogar; }), joint = all.filter(function (a) { return a.hogar; });
+  var acctOpt = function (a) { return '<option value="' + _escH(a.id) + '"' + (String(o.sel || '') === String(a.id) ? ' selected' : '') + '>' + _escH(acctOptLabel(a)) + '</option>'; };
+  var h = '';
+  if (o.jointFirst) { if (joint.length) h += '<optgroup label="' + (es ? 'Conjunta' : 'Joint') + '">' + joint.map(acctOpt).join('') + '</optgroup>'; if (mine.length) h += '<optgroup label="' + (es ? 'Mi cuenta (adelantar)' : 'My account (front it)') + '">' + mine.map(acctOpt).join('') + '</optgroup>'; }
+  else { if (mine.length) h += '<optgroup label="' + (es ? 'Mis cuentas' : 'My accounts') + '">' + mine.map(acctOpt).join('') + '</optgroup>'; if (joint.length) h += '<optgroup label="' + (es ? 'Conjuntas (el gasto pasa al hogar)' : 'Joint (the expense becomes household)') + '">' + joint.map(acctOpt).join('') + '</optgroup>'; }
+  if (o.funds !== false) {
+    var fo = FT.savingsFunds().filter(function (f) { return (parseFloat(f.actual) || 0) > 0.004 || o.sel === 'fund:' + f.id; }).map(function (f) { var k = 'fund:' + f.id; return '<option value="' + _escH(k) + '"' + (o.sel === k ? ' selected' : '') + '>' + _escH((f.emoji || '💵') + ' ' + f.name) + ' (' + FT.money(parseFloat(f.actual) || 0, { cents: true }) + ')</option>'; });
+    if (FT.emergencyBalance() > 0.004 || o.sel === 'emerg:') fo.push('<option value="emerg:"' + (o.sel === 'emerg:' ? ' selected' : '') + '>🛡️ ' + (es ? 'Emergencia' : 'Emergency') + ' (' + FT.money(FT.emergencyBalance(), { cents: true }) + ')</option>');
+    if (fo.length) h += '<optgroup label="' + (es ? 'Fondos (sale de tu ahorro)' : 'Funds (comes out of your savings)') + '">' + fo.join('') + '</optgroup>';
+  }
+  if (o.noneLast) h += '<option value=""' + (o.sel === '' ? ' selected' : '') + '>' + (es ? 'Ninguna (efectivo / sin registrar)' : 'None (cash / untracked)') + '</option>';
+  if (o.add !== false) h += '<option value="__new">＋ ' + (es ? 'Agregar cuenta…' : 'Add account…') + '</option>';
+  return h;
+};
+/** Une el selector con "＋ Agregar cuenta…": abre el formulario, y al guardar reconstruye la lista y elige la cuenta nueva. rebuild(selId) devuelve el innerHTML. */
+FT._wirePaySelect = function (sel, rebuild, isHogar) {
+  var prev = sel.value;
+  sel.addEventListener('change', function () {
+    if (sel.value !== '__new') { prev = sel.value; return; }
+    var before = FT.checking().map(function (a) { return String(a.id); });
+    sel.value = prev;
+    var h = function () {
+      if (!document.body.contains(sel)) { document.removeEventListener('ft:datachanged', h); return; }
+      var nw = FT.checking().find(function (a) { return before.indexOf(String(a.id)) < 0; });
+      if (!nw) return;
+      document.removeEventListener('ft:datachanged', h);
+      sel.innerHTML = rebuild(String(nw.id)); sel.value = String(nw.id); prev = sel.value;
+      sel.dispatchEvent(new Event('change'));
+    };
+    document.addEventListener('ft:datachanged', h);
+    FT._openCuentaForm(!!isHogar);
+  });
+};
+/** 'fund:<id>' | 'emerg:' -> fundSource {type,id}; cualquier otra cosa -> null */
+FT.parsePaySource = function (v) {
+  v = String(v || '');
+  if (v === 'emerg:') return { type: 'emerg' };
+  if (v.indexOf('fund:') === 0) return { type: 'fund', id: v.slice(5) };
+  return null;
+};
+/** Saldo disponible de un fondo origen (para avisar si no alcanza) */
+FT.paySourceBalance = function (fs) {
+  if (!fs) return 0;
+  if (fs.type === 'emerg') return FT.emergencyBalance();
+  var f = FT.savingsFunds().find(function (x) { return x.id === fs.id; });
+  return f ? parseFloat(f.actual) || 0 : 0;
+};
 /** Captura rapida (aprobada por simulacion, dic-2026): monto primero y con foco, categoria como botones, y fecha/cuenta plegadas en "Mas opciones". Solo reordena y esconde campos: los ids y la logica de guardado no cambian. */
 FT._quickEntryLayout = function (body, es) {
   try {
@@ -4632,9 +4691,12 @@ function openEntry(type, preset) {
   // hogar". Antes este selector solo ofrecía cuentas conjuntas.
   var hogarAcctOpts = hogarAccts.concat(myAccts);
   var canDeductAcct = (realType === 'gasto' || (realType === 'suscripcion' && !isServ)) && hogarAcctOpts.length > 0;
-  if (realType === 'gasto' && myAccts.length) {
-    var defAcctId = FT.user().defaultAccountId;
-    extra += '<div class="ft-field" id="eAcctPersWrap"><label>' + (es ? '¿De qué cuenta se paga? (opcional)' : 'Paid from which account? (optional)') + '</label><select id="eAcctPers"><option value="">' + (es ? 'Ninguna' : 'None') + '</option>' + myAccts.map(function (a) { return '<option value="' + a.id + '"' + (a.id === defAcctId ? ' selected' : '') + '>' + acctOptLabel(a) + '</option>'; }).join('') + '</select></div><div id="eAcctStatus" aria-live="polite"></div>';
+  var persDefault = '';
+  if (realType === 'gasto' && (FT.checking().length || FT.savingsBalance() > 0.004 || FT.emergencyBalance() > 0.004)) {
+    // La última cuenta que elegiste queda como sugerida (31-dic-2026); si no hay, la ⭐ predeterminada. Siempre se puede cambiar en cada gasto.
+    var uP = FT.user(), isMine = function (id) { return id != null && id !== '' && myAccts.some(function (a) { return String(a.id) === String(id); }); };
+    persDefault = isMine(uP.lastPayAcctId) ? String(uP.lastPayAcctId) : (isMine(uP.defaultAccountId) ? String(uP.defaultAccountId) : '');
+    extra += '<div class="ft-field" id="eAcctPersWrap"><label>' + (es ? '¿De dónde sale? (opcional)' : 'Where does it come from? (optional)') + '</label><select id="eAcctPers"><option value="">' + (es ? 'Ninguna' : 'None') + '</option>' + FT.paySourceOptions({ sel: persDefault }) + '</select></div><div id="eAcctStatus" aria-live="polite"></div>';
   }
   if (realType === 'ingreso' && myAccts.length) {
     extra += '<div class="ft-field"><label>' + (es ? '¿A qué cuenta llega? (opcional)' : 'Which account does it land in? (optional)') + '</label><select id="eAcctIn"><option value="">' + (es ? 'Ninguna' : 'None') + '</option>' + myAccts.map(function (a) { return '<option value="' + a.id + '">' + a.name + ' (' + FT.money(FT.accountFree(a), { cents: true }) + ')</option>'; }).join('') + '</select></div>';
@@ -4647,14 +4709,14 @@ function openEntry(type, preset) {
       // eliges una, SÍ cuenta contra tu presupuesto -- lo estás
       // adelantando de tu bolsillo).
       extra += '<div class="ft-field" id="eAcctWrap" style="display:none"><label>' + (es ? '¿De qué cuenta se paga?' : 'Paid from which account?') + '</label><select id="eAcct">' +
-        (hogarAccts.length ? '<optgroup label="' + (es ? 'Conjunta' : 'Joint') + '">' + hogarAccts.map(function (a, i) { return '<option value="' + a.id + '"' + (i === 0 ? ' selected' : '') + '>' + a.name + ' (' + FT.money(FT.accountFree(a), { cents: true }) + ')</option>'; }).join('') + '</optgroup>' : '') +
-        (myAccts.length ? '<optgroup label="' + (es ? 'Mi cuenta (adelantar)' : 'My account (front it)') + '">' + myAccts.map(function (a) { return '<option value="' + a.id + '">' + a.name + ' (' + FT.money(FT.accountFree(a), { cents: true }) + ')</option>'; }).join('') + '</optgroup>' : '') +
+        FT.paySourceOptions({ jointFirst: true, funds: false, add: false, sel: hogarAccts.length ? String(hogarAccts[0].id) : '' }) +
         // "Ninguna" al final (gasto en efectivo, o sin cuenta conjunta que
         // no quieres adelantar de tu bolsillo) -- si no hay ninguna cuenta
         // conjunta, esta es la que queda seleccionada por default (nunca
         // se elige una cuenta personal en automático, sin que el usuario
         // lo pida).
         '<option value=""' + (hogarAccts.length ? '' : ' selected') + '>' + (es ? 'Ninguna (efectivo / sin registrar)' : 'None (cash / untracked)') + '</option>' +
+        '<option value="__new">＋ ' + (es ? 'Agregar cuenta…' : 'Add account…') + '</option>' +
         '</select>' +
         '<p style="font-size:10px;color:var(--text3);margin-top:4px">' + (es ? 'La conjunta no toca tu presupuesto personal -- tu propia cuenta sí.' : "The joint account doesn't touch your personal budget -- your own account does.") + '</p>' +
       '</div>';
@@ -4736,6 +4798,20 @@ function openEntry(type, preset) {
         persSel.addEventListener('change', updAcctStatus);
         if (h) { h.addEventListener('click', updAcctStatus); p.addEventListener('click', updAcctStatus); }
       }
+      // Cuentas y fondos (31-dic-2026): "＋ Agregar cuenta…", y elegir una cuenta conjunta convierte el gasto en gasto del hogar.
+      var hogSel = body.querySelector('#eAcct');
+      if (persSel) {
+        FT._wirePaySelect(persSel, function (s2) { return '<option value="">' + (es ? 'Ninguna' : 'None') + '</option>' + FT.paySourceOptions({ sel: s2 }); }, false);
+        persSel.addEventListener('change', function () {
+          var isJ = FT.checking().some(function (a) { return a.hogar && String(a.id) === String(persSel.value); });
+          if (isJ && h) { if (hogSel) hogSel.value = persSel.value; h.click(); FT.toast(es ? 'Con una cuenta conjunta, el gasto pasa al hogar' : 'With a joint account, the expense becomes a household one', { icon: '🏠' }); }
+        });
+        if (p) p.addEventListener('click', function () {
+          var isJ = FT.checking().some(function (a) { return a.hogar && String(a.id) === String(persSel.value); });
+          if (isJ) { persSel.value = persDefault; if (amtEl) amtEl.dispatchEvent(new Event('input')); }
+        });
+      }
+      if (hogSel) FT._wirePaySelect(hogSel, function (s2) { return FT.paySourceOptions({ jointFirst: true, funds: false, add: false, noneLast: true, sel: s2 }) + '<option value="__new">＋ ' + (es ? 'Agregar cuenta conjunta…' : 'Add joint account…') + '</option>'; }, true);
       FT._quickEntryLayout(body, es);
       function sel(on, off) {
         on.style.borderColor = 'var(--g-main)'; on.style.background = 'var(--g-light)'; on.style.color = 'var(--g-dark)';
@@ -4766,6 +4842,24 @@ function openEntry(type, preset) {
       };
       if (!o.desc) o.desc = (o.cat ? String(o.cat).replace(/^[^A-Za-z\u00C0-\u017F]+/, '').trim() : '') || titles[type] || '';   // nota opcional: si no escribes, queda la categoria o el tipo
       if (!o.desc || !FT.numMoney(o.amount) || !o.date) { FT.toast(!FT.numMoney(o.amount) ? (FT.lang === 'es' ? 'Escribe el monto' : 'Enter the amount') : (FT.lang === 'es' ? 'Revisa la fecha' : 'Check the date')); return true; }
+      // De dónde sale: "＋ Agregar cuenta" nunca es un destino; un fondo no es una cuenta; recordar la última cuenta personal elegida.
+      var persEl = body.querySelector('#eAcctPers'), fsrc = null;
+      if (o.checkingAccountId === '__new') o.checkingAccountId = undefined;
+      if (realType === 'gasto' && !state.hogar && persEl) {
+        fsrc = FT.parsePaySource(persEl.value);
+        if (fsrc || persEl.value === '__new') o.checkingAccountId = undefined;
+        else if (persEl.value) { var uL = FT.user(); if (uL.lastPayAcctId !== persEl.value) { uL.lastPayAcctId = persEl.value; FT.saveUser(uL); } }
+      }
+      if (fsrc) {
+        var esF = FT.lang === 'es', amtF = FT.numMoney(o.amount), balF = FT.paySourceBalance(fsrc);
+        if (String(o.date) > FT.todayISO()) { FT.toast(esF ? 'Un gasto pagado desde un fondo no puede tener fecha futura' : 'An expense paid from a fund cannot have a future date'); return true; }
+        if (amtF > balF + 0.005) { FT.toast(esF ? 'No alcanza: ese fondo tiene ' + FT.money(balF, { cents: true }) : 'Not enough: that fund has ' + FT.money(balF, { cents: true })); return true; }
+        o.fundSource = fsrc;
+        var saveF = function () { commit(o); FT.closeTop(); };
+        if (fsrc.type === 'emerg') FT.confirm(esF ? 'Esto usa tu fondo de Emergencia, que es solo para emergencias reales. ¿Continuar?' : 'This uses your Emergency fund, which is only for real emergencies. Continue?').then(function (ok) { if (ok) saveF(); });
+        else saveF();
+        return true;
+      }
 
       // Aporte al hogar: se anota como aporte del hogar, sin tocar el presupuesto personal.
       if (realType === 'ingreso' && state.incomeHogar) {
@@ -6449,15 +6543,16 @@ function _editTxDetail(tx) {
   var EDIT_CATS = FT.catOptions().map(function (c) { return c.value; });
   var isSpend = tx.type === 'gasto' || tx.type === 'suscripcion' || tx.type === 'hipoteca';
   var hasChequeRowE = tx.type === 'ingreso' && FT.cheques().some(function (c) { return String(c.txId) === String(tx.id); });
-  var acctEditable = (isSpend || (tx.type === 'ingreso' && tx.incomeKind !== 'cobertura' && !hasChequeRowE)) && !tx.chequeId && !tx.cobId && !tx.fundSource && !tx.aporteManual && !tx.fromRef;
+  var acctEditable = (isSpend || (tx.type === 'ingreso' && tx.incomeKind !== 'cobertura' && !hasChequeRowE)) && !tx.chequeId && !tx.cobId && (!tx.fundSource || tx.cat !== '💳 Deudas') && !tx.aporteManual && !tx.fromRef;
   var jointA = FT.checking().filter(function (a) { return a.hogar; }), myA = FT.checking().filter(function (a) { return !a.hogar; });
   var scopeEditable = (isSpend || tx.type === 'inversion') && (FT.hogarConnected() || jointA.length) && !tx._partner;
   var curCat = tx.cat || '';
   var catHtml = isSpend ? '<div class="ft-field"><label>' + (es ? 'Categoría' : 'Category') + '</label><select id="etCat">' + (EDIT_CATS.indexOf(curCat) < 0 && curCat ? '<option selected>' + _escH(curCat) + '</option>' : '') + FT.catSelectHTML(curCat) + '</select></div>' : '';
-  var optA = function (a) { return '<option value="' + _escH(a.id) + '"' + (String(a.id) === String(tx.checkingAccountId) ? ' selected' : '') + '>' + _escH(a.name) + ' (' + FT.money(FT.accountFree(a), { cents: true }) + ')</option>'; };
-  var acctHtml = acctEditable && (myA.length || jointA.length) ? '<div class="ft-field"><label>' + (tx.type === 'ingreso' ? (es ? '¿A qué cuenta llegó?' : 'Which account did it land in?') : (es ? '¿De qué cuenta se pagó?' : 'Paid from which account?')) + '</label><select id="etAcct"><option value="">' + (es ? 'Ninguna (efectivo / sin registrar)' : 'None (cash / untracked)') + '</option>' +
-    (myA.length ? '<optgroup label="' + (es ? 'Mis cuentas' : 'My accounts') + '">' + myA.map(optA).join('') + '</optgroup>' : '') + (jointA.length ? '<optgroup label="' + (es ? 'Cuentas del hogar' : 'Household accounts') + '">' + jointA.map(optA).join('') + '</optgroup>' : '') + '</select>' +
-    '<p style="font-size:10px;color:var(--text3);margin-top:4px">' + (es ? 'Si cambias la cuenta, el dinero regresa a la anterior y sale de la nueva.' : 'If you change the account, the money goes back to the old one and comes out of the new one.') + '</p></div>' : '';
+  // Cuentas (personales y conjuntas) y fondos, con "＋ Agregar cuenta…" (31-dic-2026)
+  var curSrcKey = tx.fundSource ? (tx.fundSource.type === 'emerg' ? 'emerg:' : 'fund:' + tx.fundSource.id) : String(tx.checkingAccountId || '');
+  var acctHtml = acctEditable ? '<div class="ft-field"><label>' + (tx.type === 'ingreso' ? (es ? '¿A qué cuenta llegó?' : 'Which account did it land in?') : (es ? '¿De dónde salió?' : 'Where did it come from?')) + '</label><select id="etAcct"><option value="">' + (es ? 'Ninguna (efectivo / sin registrar)' : 'None (cash / untracked)') + '</option>' +
+    FT.paySourceOptions({ sel: curSrcKey, funds: tx.type !== 'ingreso' }) + '</select>' +
+    '<p style="font-size:10px;color:var(--text3);margin-top:4px">' + (es ? 'Si cambias de dónde salió, el dinero regresa al origen anterior y sale del nuevo.' : 'If you change the source, the money goes back to the old one and comes out of the new one.') + '</p></div>' : '';
   var scopeHtml = scopeEditable ? '<div class="ft-field"><label>' + (es ? 'Es para' : 'For') + '</label><select id="etScope"><option value="p"' + (tx.hogar === true ? '' : ' selected') + '>👤 ' + (es ? 'Personal' : 'Personal') + '</option><option value="h"' + (tx.hogar === true ? ' selected' : '') + '>🏠 ' + (es ? 'Hogar' : 'Household') + '</option></select>' +
     '<p style="font-size:10px;color:var(--text3);margin-top:4px">' + (es ? 'Hogar: cuenta en el gasto de la casa y lo ve tu pareja; no suma a tus gastos personales.' : 'Household: counts in the home spending and your partner sees it; it does not add to your personal spending.') + '</p></div>' : '';
   FT.modal({
@@ -6467,6 +6562,17 @@ function _editTxDetail(tx) {
       '<div class="ft-field"><label>' + (es ? 'Fecha' : 'Date') + '</label><input id="etDate" type="date" value="' + tx.date + '"></div>' +
       catHtml + acctHtml + scopeHtml +
       '<div class="ft-field"><label>' + (es ? 'Nota' : 'Note') + '</label><input id="etNote" value="' + (tx.note || '').replace(/"/g, '&quot;') + '"></div>',
+    onOpen: function (body) {
+      var aSel = body.querySelector('#etAcct'), scSel = body.querySelector('#etScope');
+      if (!aSel) return;
+      FT._wirePaySelect(aSel, function (s2) { return '<option value="">' + (es ? 'Ninguna (efectivo / sin registrar)' : 'None (cash / untracked)') + '</option>' + FT.paySourceOptions({ sel: s2, funds: tx.type !== 'ingreso' }); }, false);
+      aSel.addEventListener('change', function () {
+        if (!scSel) return;
+        var isJ = FT.checking().some(function (a) { return a.hogar && String(a.id) === String(aSel.value); });
+        if (isJ && scSel.value !== 'h') { scSel.value = 'h'; FT.toast(es ? 'Con una cuenta conjunta, el gasto pasa al hogar' : 'With a joint account, the expense becomes a household one', { icon: '🏠' }); }
+        else if (FT.parsePaySource(aSel.value) && scSel.value !== 'p') { scSel.value = 'p'; FT.toast(es ? 'Un fondo es tuyo: el gasto queda como personal' : 'A fund is yours: the expense stays personal', { icon: '👤' }); }
+      });
+    },
     onSave: function (body) {
       var d0 = FT.data();
       var i0 = d0.transactions.findIndex(function (t) { return String(t.id) === String(tx.id); });
@@ -6478,6 +6584,13 @@ function _editTxDetail(tx) {
       var willFuture = (old0.type === 'gasto' || old0.type === 'ingreso') && String(newDate0) > FT.todayISO();
       if (willFuture && (old0.cobId || old0.incomeKind === 'cheque' || old0.incomeKind === 'cobertura')) {
         FT.toast(es ? 'Un cheque o un gasto con cobertura no puede quedar con fecha futura' : 'A paycheck or a covered expense cannot have a future date'); return true;
+      }
+      var srcSel0 = body.querySelector('#etAcct'), newFs0 = srcSel0 ? FT.parsePaySource(srcSel0.value) : null, oldFs0 = old0.fundSource || null;
+      var fsKey0 = function (f) { return f ? (f.type === 'emerg' ? 'emerg:' : 'fund:' + f.id) : ''; };
+      if (newFs0) {
+        if (willFuture) { FT.toast(es ? 'Un gasto pagado desde un fondo no puede tener fecha futura' : 'An expense paid from a fund cannot have a future date'); return true; }
+        var balF0 = FT.paySourceBalance(newFs0) + (fsKey0(oldFs0) === fsKey0(newFs0) ? (parseFloat(old0.amount) || 0) : 0);
+        if (newAmt0 > balF0 + 0.005) { FT.toast(es ? 'No alcanza: ese fondo tiene ' + FT.money(balF0, { cents: true }) : 'Not enough: that fund has ' + FT.money(balF0, { cents: true })); return true; }
       }
       var accountMoved = !!old0.checkingAccountId && !old0.acctPending;
       var acctName = '';
@@ -6496,10 +6609,21 @@ function _editTxDetail(tx) {
         if (i >= 0) {
           var oldTx = d.transactions[i];
           var newAmount = newAmt0;
-          var acctSel = body.querySelector('#etAcct'), newAcct = acctSel ? (acctSel.value || null) : (oldTx.checkingAccountId || null);
+          var acctSel = body.querySelector('#etAcct'), rawSrc = acctSel ? acctSel.value : null;
+          var newFs = acctSel ? FT.parsePaySource(rawSrc) : null, oldFs = oldTx.fundSource || null;
+          var newAcct = acctSel ? ((newFs || rawSrc === '__new') ? null : (rawSrc || null)) : (oldTx.checkingAccountId || null);
           var acctChanged = !!acctSel && String(newAcct || '') !== String(oldTx.checkingAccountId || '');
           var credits = oldTx.type === 'ingreso';   // un ingreso ACREDITA su cuenta; un gasto la descuenta
-          if (acctChanged) {
+          var fundInvolved = !!acctSel && !!(newFs || (oldFs && oldTx.cat !== '💳 Deudas'));
+          if (fundInvolved) {
+            // origen con fondos: se devuelve todo lo anterior y se aplica de nuevo con el monto/fecha/origen nuevos
+            if (oldFs) { if (oldFs.type === 'emerg') FT.reverseEmergency(oldTx.id); else FT.reverseSavings(oldTx.id); }
+            else if (oldTx.checkingAccountId && !oldTx.acctPending) { var oa2 = parseFloat(oldTx.amount) || 0; if (oldTx.acctCredited) FT.deductChecking(oldTx.checkingAccountId, oa2); else FT.creditChecking(oldTx.checkingAccountId, oa2); }
+            if (newFs) {
+              var fsE = { id: oldTx.id, amount: newAmount, date: newDate0, tipo: 'retiro', note: body.querySelector('#etDesc').value.trim(), cat: (body.querySelector('#etCat') && body.querySelector('#etCat').value) || oldTx.cat || '', _noAcctMove: true };
+              if (newFs.type === 'emerg') FT.addEmergency(fsE); else { fsE.fundId = newFs.id; FT.addSavings(fsE); }
+            } else if (newAcct && !willFuture) { if (credits) FT.creditChecking(newAcct, newAmount); else FT.deductChecking(newAcct, newAmount, newDate0); }
+          } else if (acctChanged) {
             // regresa el movimiento viejo a la cuenta anterior (si ya la había movido) y aplica el nuevo en la nueva cuenta
             if (oldTx.checkingAccountId && !oldTx.acctPending) { var oa = parseFloat(oldTx.amount) || 0; if (oldTx.acctCredited) FT.deductChecking(oldTx.checkingAccountId, oa); else FT.creditChecking(oldTx.checkingAccountId, oa); }
             if (newAcct && !willFuture) { if (credits) FT.creditChecking(newAcct, newAmount); else FT.deductChecking(newAcct, newAmount, newDate0); }
@@ -6533,6 +6657,10 @@ function _editTxDetail(tx) {
           var catSel = body.querySelector('#etCat'); if (catSel && catSel.value) dd.transactions[j].cat = catSel.value;
           var scopeSel = body.querySelector('#etScope'); if (scopeSel) { if (scopeSel.value === 'h') dd.transactions[j].hogar = true; else delete dd.transactions[j].hogar; }
           if (acctChanged) { if (newAcct) { dd.transactions[j].checkingAccountId = newAcct; if (credits) dd.transactions[j].acctCredited = true; else delete dd.transactions[j].acctCredited; } else { delete dd.transactions[j].checkingAccountId; delete dd.transactions[j].acctCredited; delete dd.transactions[j].acctPending; } }
+          if (fundInvolved) {
+            if (newFs) { dd.transactions[j].fundSource = newFs.type === 'emerg' ? { type: 'emerg' } : { type: 'fund', id: newFs.id }; delete dd.transactions[j].checkingAccountId; delete dd.transactions[j].acctCredited; delete dd.transactions[j].acctPending; }
+            else { delete dd.transactions[j].fundSource; if (newAcct) { dd.transactions[j].checkingAccountId = newAcct; if (credits) dd.transactions[j].acctCredited = true; } else { delete dd.transactions[j].checkingAccountId; delete dd.transactions[j].acctCredited; delete dd.transactions[j].acctPending; } }
+          }
           if (willFuture) { dd.transactions[j].pendiente = true; if (dd.transactions[j].checkingAccountId) dd.transactions[j].acctPending = true; }
           else { delete dd.transactions[j].pendiente; delete dd.transactions[j].acctPending; }
           FT.saveData(dd);
@@ -6541,6 +6669,7 @@ function _editTxDetail(tx) {
         FT.closeTop(); // cierra el modal de edición
         FT.closeTop(); // cierra también la hoja de detalle (los datos ya cambiaron)
       }
+      if (!msg && newFs0 && newFs0.type === 'emerg' && fsKey0(oldFs0) !== 'emerg:') { msg = es ? 'Esto usa tu fondo de Emergencia, que es solo para emergencias reales. ¿Continuar?' : 'This uses your Emergency fund, which is only for real emergencies. Continue?'; }
       if (msg) { FT.confirm(msg, { title: es ? 'Cambio de fecha' : 'Date change' }).then(function (ok) { if (ok) commit(); }); return true; }
       commit();
       return true;   // evita que el wrapper intente cerrar una tercera vez
@@ -7281,7 +7410,7 @@ FT.balanceScreen = function (opts) {
               // fundSource + la rama "💳 Deudas"), igual que ya hace para
               // un retiro marcado monthTx.
               if (cob) FT.undoCobertura(h.cobId);
-              else if (h.monthTx || h.cat === '💳 Deudas') FT.deleteTx(String(h.id).replace(/^tx_/, ''));
+              else if (h.monthTx || h.cat === '💳 Deudas' || FT.data().transactions.some(function (t) { return String(t.id) === String(h.id).replace(/^tx_/, '') && t.fundSource; })) FT.deleteTx(String(h.id).replace(/^tx_/, ''));
               else if (E) FT.reverseEmergency(h.id);
               else FT.reverseSavings(h.id);
               FT.toast(L ? 'Listo' : 'Done'); render();
