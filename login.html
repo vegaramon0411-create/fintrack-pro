@@ -259,6 +259,11 @@
 
       <!-- Pantalla 1: nombre, ingreso, cada cuánto te pagan -->
       <div class="wz-pane show" id="wp1">
+        <div id="driveOffer" style="background:#fff;border:1px solid var(--hair);border-radius:16px;padding:12px 14px;margin-bottom:14px;text-align:left">
+          <div style="font-size:13px;font-weight:800;margin-bottom:3px">☁️ <span data-es="¿Ya usabas FinTrack?" data-en="Already used FinTrack?">¿Ya usabas FinTrack?</span></div>
+          <div style="font-size:12px;color:var(--text3);line-height:1.45;margin-bottom:9px" data-es="Si activaste el respaldo en tu Google Drive, recupera tus datos aquí." data-en="If you turned on the Google Drive backup, get your data back here.">Si activaste el respaldo en tu Google Drive, recupera tus datos aquí.</div>
+          <button type="button" id="driveFind" onclick="lgDriveFind()" style="width:100%;border:1px solid var(--g-main);border-radius:12px;padding:9px;font-weight:700;font-size:13px;background:#fff;color:var(--g-dark)" data-es="Buscar mi respaldo" data-en="Find my backup">Buscar mi respaldo</button>
+        </div>
         <div class="lg-t" data-es="Cuéntanos de ti" data-en="Tell us about you">Cuéntanos de ti</div>
         <div class="lg-s" data-es="Solo 3 datos. Lo demás lo puedes cambiar cuando quieras." data-en="Just 3 things. You can change the rest whenever you want.">Solo 3 datos. Lo demás lo puedes cambiar cuando quieras.</div>
         <div class="fld"><label data-es="Tu nombre" data-en="Your name">Tu nombre</label><input type="text" id="wName" placeholder="Ramón Vega"></div>
@@ -760,6 +765,27 @@ function doFinishSetup() {
     p += 3; bar.style.width = p + '%';
     if (p >= 100) { clearInterval(iv); location.replace('dashboard.html'); }
   }, 30);
+}
+
+/* ─── Recuperar desde el respaldo en Drive (telefono nuevo) ─── */
+function lgDriveFind() {
+  var L = W.lang === 'es', btn = document.getElementById('driveFind');
+  var done = function () { if (btn) btn.disabled = false; };
+  if (btn) btn.disabled = true;
+  FT._driveToken(true).then(function (tok) {
+    return FT.driveList(tok).then(function (files) {
+      if (!files.length) { FT.toast(L ? 'No encontré respaldos en tu Drive.' : 'No backups found in your Drive.'); done(); return; }
+      return FT.driveFetch(tok, files[0].id).then(function (b) {
+        var c = FT.backupCounts(b), when = String(files[0].modifiedTime || '').slice(0, 10);
+        return FT.confirm((L ? 'Encontré un respaldo del ' + when + ': ' + c.accounts + ' cuentas, ' + c.movements + ' movimientos y ' + c.others + ' fondos/metas/deudas/inversiones. ¿Restaurarlo?' : 'Found a backup from ' + when + ': ' + c.accounts + ' accounts, ' + c.movements + ' movements and ' + c.others + ' funds/goals/debts/investments. Restore it?'), { title: L ? 'Respaldo encontrado' : 'Backup found', okLabel: L ? 'Restaurar mis datos' : 'Restore my data' }).then(function (ok) {
+          if (!ok) { done(); return; }
+          try { FT.driveApply(b, googleUser.email); } catch (e) { FT.toast(L ? 'Ese respaldo es de otra cuenta de Google.' : 'That backup belongs to another Google account.'); done(); return; }
+          FT.toast(L ? '✅ Datos restaurados' : '✅ Data restored');
+          setTimeout(function () { location.replace('dashboard.html'); }, 900);
+        });
+      });
+    });
+  }).catch(function () { FT.toast(L ? 'No pude conectar con tu Drive. Intenta de nuevo.' : 'Could not reach your Drive. Try again.'); done(); });
 }
 
 /* ─── Consejo de instalar en pantalla de inicio (1a vez, solo celulares, se puede saltar) ─── */

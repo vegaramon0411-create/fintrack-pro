@@ -1524,6 +1524,216 @@ FT.exportBackup = function () {
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   URL.revokeObjectURL(url);
 };
+/* ─────────────────────────────────────────────────────────────────────────
+   RESPALDO AUTOMATICO EN EL GOOGLE DRIVE DEL USUARIO (2-ene-2027, aprobado por simulacion)
+   Carpeta oculta de la app (appDataFolder, permiso drive.appdata): nada en servidores de FinTrack.
+   Una version por dia (se conservan las ultimas 5). Si falla, queda "pendiente" y se avisa.
+   ───────────────────────────────────────────────────────────────────────── */
+var DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata', DRIVE_KEEP = 5, DRIVE_KEY = 'ft_drive';
+var DRIVE_CLIENT_ID = '12848791271-7v9r1afka2bq3e86n1sas4g6usq846o8.apps.googleusercontent.com';
+FT.driveState = function () { return FT.get(DRIVE_KEY, {}) || {}; };
+function _dSave(p) { var s = FT.driveState(); Object.keys(p).forEach(function (k) { s[k] = p[k]; }); FT.set(DRIVE_KEY, s); return s; }
+/** Copia completa de tus datos + tu perfil (ingreso, reglas del asistente…). Nunca incluye datos de tu pareja, sesion ni licencia. */
+FT.drivePayload = function () {
+  var backup = { _meta: { app: 'FinTrack Pro', version: 2, via: 'drive', exportedAt: new Date().toISOString(), user: FT.userName() || '', email: String((FT.user() || {}).email || '').toLowerCase() }, data: {} };
+  RESPALDO_KEYS.concat([K.user, K.setup]).forEach(function (k) { var v = FT.getRaw(k, null); if (v != null && v !== '') backup.data[k] = v; });
+  return backup;
+};
+/** Resumen legible de un respaldo: cuantas cuentas, movimientos, etc. */
+FT.backupCounts = function (b) {
+  var n = function (k) { try { var v = JSON.parse(b.data[k] || 'null'); return Array.isArray(v) ? v.length : 0; } catch (e) { return 0; } };
+  var tx = 0; try { tx = ((JSON.parse(b.data[K.data] || 'null') || {}).transactions || []).length; } catch (e) {}
+  return { accounts: n(K.checking), movements: tx, others: n(K.debts) + n(K.goals) + n(K.savingsFunds) + n(K.investments) };
+};
+function _driveEmpty(b) { var c = FT.backupCounts(b); return !c.accounts && !c.movements && !c.others; }
+FT._gis = function () {
+  return new Promise(function (ok, bad) {
+    if (window.google && google.accounts && google.accounts.oauth2) { ok(); return; }
+    var s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = function () { ok(); }; s.onerror = function () { bad(new Error('net')); };
+    document.head.appendChild(s);
+  });
+};
+/** Permiso de Google para Drive. interactive=true solo desde un toque del usuario (puede abrir ventana); sin eso, intenta en silencio. */
+FT._driveToken = function (interactive) {
+  if (FT._dTok && FT._dTok.exp > Date.now() + 60000) return Promise.resolve(FT._dTok.t);
+  return FT._gis().then(function () {
+    return new Promise(function (ok, bad) {
+      var email = String((FT.user() || {}).email || '');
+      var tc = google.accounts.oauth2.initTokenClient({ client_id: DRIVE_CLIENT_ID, scope: DRIVE_SCOPE, hint: email || undefined,
+        callback: function (r) { if (r && r.access_token) { FT._dTok = { t: r.access_token, exp: Date.now() + (parseInt(r.expires_in, 10) || 3600) * 1000 }; ok(r.access_token); } else bad(new Error('auth:' + ((r && r.error) || ''))); },
+        error_callback: function (e) { bad(new Error('auth:' + ((e && e.type) || ''))); } });
+      tc.requestAccessToken({ prompt: interactive ? '' : 'none' });
+    });
+  });
+};
+function _dFetch(tok, url, init) {
+  init = init || {}; init.headers = Object.assign({ Authorization: 'Bearer ' + tok }, init.headers || {});
+  return fetch(url, init).then(function (r) { if (!r.ok) { var e = new Error('http:' + r.status); e.status = r.status; throw e; } return r; });
+}
+var _DAPI = 'https://www.googleapis.com/drive/v3/files', _DUP = 'https://www.googleapis.com/upload/drive/v3/files';
+FT.driveList = function (tok) {
+  return _dFetch(tok, _DAPI + '?spaces=appDataFolder&pageSize=30&orderBy=modifiedTime%20desc&fields=' + encodeURIComponent('files(id,name,modifiedTime)')).then(function (r) { return r.json(); })
+    .then(function (j) { return (j.files || []).filter(function (f) { return /^fintrack-respaldo-/.test(f.name || ''); }); });
+};
+/** La cuenta de Google del permiso debe ser la misma de la app (si no, se respaldaria en el Drive de otra persona). */
+function _driveSameAccount(tok) {
+  return _dFetch(tok, 'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)').then(function (r) { return r.json(); }).then(function (j) {
+    var g = String(j && j.user && j.user.emailAddress || '').toLowerCase(), me = String((FT.user() || {}).email || '').toLowerCase();
+    return !g || !me || g === me;
+  }, function () { return true; });
+}
+/** Sube un respaldo ahora. o.interactive: viene de un toque. Devuelve {ok, err}. Nunca lanza. */
+FT.driveBackupNow = function (o) {
+  o = o || {}; var st = FT.driveState();
+  if (!st.on) return Promise.resolve({ ok: false, err: 'off' });
+  if (FT._dBusy) return FT._dBusy;
+  var payload = FT.drivePayload();
+  if (_driveEmpty(payload)) return Promise.resolve({ ok: false, err: 'empty' }); // nunca pisar un respaldo bueno con datos vacios
+  _dSave({ lastTry: Date.now() });
+  var name = 'fintrack-respaldo-' + FT.todayISO() + '.json', json = JSON.stringify(payload);
+  FT._dBusy = FT._driveToken(!!o.interactive).then(function (tok) {
+    return _driveSameAccount(tok).then(function (same) {
+      if (!same) { var e = new Error('account'); throw e; }
+      return FT.driveList(tok);
+    }).then(function (files) {
+      var today = files.find(function (f) { return f.name === name; });
+      var up = today
+        ? _dFetch(tok, _DUP + '/' + today.id + '?uploadType=media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: json })
+        : (function () {
+            var b = '-----ftdrive' + Date.now(), meta = JSON.stringify({ name: name, parents: ['appDataFolder'], mimeType: 'application/json' });
+            var body = '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n--' + b + '\r\nContent-Type: application/json\r\n\r\n' + json + '\r\n--' + b + '--';
+            return _dFetch(tok, _DUP + '?uploadType=multipart', { method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + b }, body: body });
+          })();
+      return up.then(function () {
+        var all = today ? files : [{ id: '', name: name, modifiedTime: new Date().toISOString() }].concat(files);
+        var old = all.filter(function (f) { return f.id; }).sort(function (a, c) { return String(c.name).localeCompare(String(a.name)); }).slice(DRIVE_KEEP);
+        return Promise.all(old.map(function (f) { return _dFetch(tok, _DAPI + '/' + f.id, { method: 'DELETE' }).catch(function () {}); }));
+      });
+    });
+  }).then(function () {
+    _dSave({ lastOk: Date.now(), pending: false, lastErr: null }); FT._dBusy = null; document.dispatchEvent(new CustomEvent('ft:drivestatus')); return { ok: true };
+  }, function (e) {
+    FT._dBusy = null; var m = String(e && e.message || 'error');
+    if (/^http:401/.test(m)) FT._dTok = null;
+    _dSave({ pending: true, lastErr: m }); document.dispatchEvent(new CustomEvent('ft:drivestatus')); return { ok: false, err: m };
+  });
+  return FT._dBusy;
+};
+/** 'off' | 'ok' | 'pending' (subiendo) | 'warn' (2+ dias sin respaldar) | 'stale' (7+ dias) */
+FT.driveStatus = function () {
+  var st = FT.driveState(); if (!st.on) return { state: 'off' };
+  var since = st.lastOk || st.enabledAt || Date.now(), days = Math.floor((Date.now() - since) / 86400000);
+  var state = !st.pending ? 'ok' : days >= 7 ? 'stale' : days >= 2 ? 'warn' : 'pending';
+  return { state: state, days: days, lastOk: st.lastOk || null, err: st.lastErr || null };
+};
+/** Activar (desde un toque): pide el permiso a Google, sube el primer respaldo. */
+FT.driveEnable = function () {
+  var es = FT.lang === 'es';
+  return FT._driveToken(true).then(function (tok) {
+    return _driveSameAccount(tok).then(function (same) {
+      if (!same) { FT.toast(es ? 'Elegiste otra cuenta de Google. Usa la misma con la que entras a FinTrack.' : 'You picked a different Google account. Use the one you sign in to FinTrack with.'); FT._dTok = null; return false; }
+      _dSave({ on: true, enabledAt: Date.now(), pending: true, lastErr: null });
+      return FT.driveBackupNow({ interactive: true }).then(function (r) {
+        if (!r.ok && r.err === 'empty') { FT.toast(es ? 'Activado. Se respalda en cuanto tengas datos.' : 'Enabled. It backs up as soon as you have data.'); return true; }
+        FT.toast(r.ok ? (es ? '✅ Respaldo en Drive activado' : '✅ Drive backup enabled') : (es ? 'No pude respaldar ahora; quedó pendiente.' : 'Could not back up now; it is pending.')); return true;
+      });
+    });
+  }, function (e) { FT.toast(es ? 'No se dio el permiso de Google. Puedes intentarlo otra vez.' : 'Google permission was not granted. You can try again.'); return false; });
+};
+FT.driveDisable = function () { _dSave({ on: false, pending: false }); FT._dTok = null; document.dispatchEvent(new CustomEvent('ft:drivestatus')); };
+/** Restaurar una version: copia de seguridad de lo actual, luego reemplaza. Pide cuenta igual a la de la app. */
+FT.driveFetch = function (tok, fileId) {
+  return _dFetch(tok, _DAPI + '/' + fileId + '?alt=media').then(function (r) { return r.json(); }).then(function (b) {
+    if (!b || !b.data || !b._meta || b._meta.app !== 'FinTrack Pro') throw new Error('invalid');
+    return b;
+  });
+};
+FT.driveApply = function (b, expectEmail) {
+  var em = String(b._meta.email || '').toLowerCase(), want = String(expectEmail || '').toLowerCase();
+  if (em && want && em !== want) throw new Error('other_account');
+  try { localStorage.setItem('ft_pre_restore', JSON.stringify(FT.drivePayload())); } catch (e) {}
+  FT.applyBackup(b);
+  FT.setRaw(K.setup, '1');
+  _dSave({ on: true, enabledAt: Date.now(), pending: false, lastErr: null });
+  return b;
+};
+FT.driveRestore = function (tok, fileId, expectEmail) {
+  return FT.driveFetch(tok, fileId).then(function (b) { return FT.driveApply(b, expectEmail); });
+};
+var _dFmt = function (iso) { var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString(FT.lang === 'es' ? 'es-MX' : 'en-US', { day: 'numeric', month: 'long' }) + ' · ' + d.toLocaleTimeString(FT.lang === 'es' ? 'es-MX' : 'en-US', { hour: 'numeric', minute: '2-digit' }); };
+/** Pantalla "Respaldo en Google Drive" (Configuracion). */
+FT.openDrive = function () {
+  var es = FT.lang === 'es', ds = FT.driveStatus(), E = function (s2) { return String(s2 == null ? '' : s2).replace(/[&<>"]/g, function (x) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]; }); };
+  var box = function (cls, txt) { var c = { ok: ['#e4f5ea', '#17804a'], warn: ['#fff3d6', '#8a5a00'], bad: ['#fde6e3', '#a32a1d'] }[cls]; return '<div style="background:' + c[0] + ';color:' + c[1] + ';border-radius:12px;padding:10px 12px;font-size:13px;font-weight:700;margin-bottom:10px">' + txt + '</div>'; };
+  var ln = function (a, b) { return '<div style="display:flex;justify-content:space-between;font-size:13px;padding:6px 0;border-bottom:1px solid var(--hair)"><span>' + a + '</span><b>' + b + '</b></div>'; };
+  var html, actions;
+  if (ds.state === 'off') {
+    html = '<p style="font-size:13px;line-height:1.5;color:var(--text2);margin:0 0 8px">' + (es ? 'Tus datos se guardan solos en <b>una carpeta oculta de tu propio Google Drive</b>. Solo FinTrack puede verla; nadie más, ni quien hizo la app.' : 'Your data is saved automatically in <b>a hidden folder in your own Google Drive</b>. Only FinTrack can see it; nobody else, not even the app maker.') + '</p>' +
+      '<ul style="font-size:13px;line-height:1.5;color:var(--text2);padding-left:18px;margin:0 0 6px"><li>' + (es ? 'Si cambias de teléfono o borras el navegador, lo recuperas.' : 'If you change phones or clear the browser, you get it back.') + '</li><li>' + (es ? 'Se actualiza solo cuando usas la app.' : 'It updates by itself when you use the app.') + '</li><li>' + (es ? 'Si algo falla, te avisamos. Guardamos las últimas 5 versiones.' : 'If anything fails, we tell you. The last 5 versions are kept.') + '</li></ul>' +
+      '<p style="font-size:12px;color:var(--text3);margin:8px 0 0">' + (es ? 'Google te pedirá un permiso pequeño: solo esa carpeta, ningún otro archivo. El respaldo manual (.json) sigue disponible.' : 'Google will ask for a small permission: only that folder, no other files. The manual (.json) backup is still available.') + '</p>';
+    actions = [{ label: es ? 'Activar respaldo' : 'Turn on backup', primary: true, keepOpen: true, onClick: function () { FT.driveEnable().then(function (ok) { if (ok) { FT.closeTop(); setTimeout(FT.openDrive, 250); } }); } }, { label: es ? 'Ahora no' : 'Not now', onClick: function () {} }];
+  } else {
+    var c = FT.backupCounts(FT.drivePayload()), msg;
+    if (ds.state === 'ok') msg = box('ok', '✅ ' + (es ? 'Respaldo al día' : 'Backup up to date') + (ds.lastOk ? ' · ' + E(_dFmt(ds.lastOk)) : ''));
+    else if (ds.state === 'pending') msg = box('warn', '☁️ ' + (es ? 'Hay cambios por respaldar; se suben solos.' : 'Changes are waiting; they upload by themselves.'));
+    else msg = box(ds.state === 'stale' ? 'bad' : 'warn', '⚠️ ' + (es ? 'Llevas ' + ds.days + ' días sin respaldar. Toca "Respaldar ahora".' : ds.days + ' days without a backup. Tap "Back up now".'));
+    html = msg + ln(es ? 'Cuentas' : 'Accounts', c.accounts) + ln(es ? 'Movimientos' : 'Movements', c.movements) + ln(es ? 'Fondos, metas, deudas, inversiones' : 'Funds, goals, debts, investments', c.others) +
+      '<p style="font-size:12px;color:var(--text3);margin:10px 0 0">' + (es ? 'Se guardan las últimas 5 versiones (una por día). Tu pareja guarda lo suyo en su propio Drive.' : 'The last 5 versions are kept (one per day). Your partner backs up their own data in their own Drive.') + '</p>';
+    actions = [
+      { label: es ? 'Respaldar ahora' : 'Back up now', primary: true, keepOpen: true, onClick: function () { FT.driveBackupNow({ interactive: true }).then(function (r) { FT.toast(r.ok ? (es ? '✅ Respaldo hecho' : '✅ Backup done') : r.err === 'empty' ? (es ? 'Aún no hay datos para respaldar.' : 'No data to back up yet.') : (es ? 'No se pudo respaldar. Revisa tu conexión o vuelve a dar el permiso.' : 'Backup failed. Check your connection or grant permission again.')); FT.closeTop(); setTimeout(FT.openDrive, 250); }); } },
+      { label: es ? 'Restaurar desde Drive…' : 'Restore from Drive…', keepOpen: true, onClick: function () { FT.closeTop(); setTimeout(FT.driveRestoreFlow, 250); } },
+      { label: es ? 'Desactivar respaldo' : 'Turn off backup', onClick: function () { FT.driveDisable(); FT.toast(es ? 'Respaldo en Drive desactivado' : 'Drive backup turned off'); } }];
+  }
+  FT.sheet({ title: '☁️ ' + (es ? 'Respaldo en Google Drive' : 'Google Drive backup'), html: html, actions: actions });
+};
+/** Lista las versiones del Drive y deja elegir una para restaurar (Configuracion). */
+FT.driveRestoreFlow = function () {
+  var es = FT.lang === 'es';
+  FT._driveToken(true).then(function (tok) { return FT.driveList(tok).then(function (files) { return { tok: tok, files: files }; }); }).then(function (r) {
+    if (!r.files.length) { FT.toast(es ? 'No encontré respaldos en tu Drive.' : 'No backups found in your Drive.'); return; }
+    var items = r.files.slice(0, DRIVE_KEEP);
+    FT.sheet({ title: '☁️ ' + (es ? 'Elige una versión' : 'Pick a version'),
+      html: '<p style="font-size:12.5px;color:var(--text3);margin:0 0 8px">' + (es ? 'Restaurar reemplaza lo que hay en este teléfono. Antes se guarda una copia de lo actual.' : 'Restoring replaces what is on this phone. A copy of the current data is saved first.') + '</p>' +
+        items.map(function (f, i) { return '<button type="button" class="tap" data-rv="' + i + '" style="display:block;width:100%;text-align:left;border:1px solid var(--hair);background:#fff;border-radius:12px;padding:11px 12px;margin-bottom:8px;font:600 13px inherit;font-family:inherit">☁️ ' + String(_dFmt(f.modifiedTime)).replace(/</g, '&lt;') + (i === 0 ? ' · ' + (es ? 'la más reciente' : 'most recent') : '') + '</button>'; }).join(''),
+      onOpen: function (body) {
+        body.querySelectorAll('[data-rv]').forEach(function (b) { b.onclick = function () {
+          var f = items[parseInt(b.getAttribute('data-rv'), 10)];
+          FT.closeTop();
+          FT.confirm(es ? 'Esto REEMPLAZA lo que tienes ahora en este teléfono por el respaldo del ' + _dFmt(f.modifiedTime) + '. Antes guardamos una copia de lo actual. ¿Restaurar?' : 'This REPLACES what you have now on this phone with the backup from ' + _dFmt(f.modifiedTime) + '. We save a copy of the current data first. Restore?', { title: es ? 'Restaurar respaldo' : 'Restore backup', okLabel: es ? 'Sí, restaurar' : 'Yes, restore' }).then(function (ok) {
+            if (!ok) return;
+            FT.driveRestore(r.tok, f.id, (FT.user() || {}).email).then(function () { FT.toast(es ? '✅ Datos restaurados' : '✅ Data restored'); setTimeout(function () { FT.go('dashboard.html'); }, 1200); },
+              function (e) { FT.toast(/other_account/.test(e.message) ? (es ? 'Ese respaldo es de otra cuenta.' : 'That backup belongs to another account.') : (es ? 'No pude restaurar ese respaldo.' : 'Could not restore that backup.')); });
+          });
+        }; });
+      } });
+  }, function () { FT.toast(es ? 'No pude conectar con tu Drive. Revisa tu conexión o el permiso.' : 'Could not reach your Drive. Check your connection or the permission.'); });
+};
+/* Automatico: cada cambio deja "pendiente" y se sube en unos segundos; al abrir cada pantalla se reintenta. */
+(function () {
+  var timer = null;
+  function kick(ms) { if (timer) clearTimeout(timer); timer = setTimeout(function () { timer = null; FT.driveBackupNow({}); }, ms); }
+  document.addEventListener('ft:datachanged', function () { var s = FT.driveState(); if (!s.on) return; _dSave({ pending: true }); kick(20000); });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden' && FT.driveState().on && FT.driveState().pending) FT.driveBackupNow({}); });
+  document.addEventListener('ft:ready', function () {
+    var s = FT.driveState(); if (!s.on) return;
+    var now = Date.now(), stale = !s.lastOk || now - s.lastOk > 86400000;
+    if ((s.pending || stale) && !(s.lastTry && now - s.lastTry < (s.lastErr ? 300000 : 30000))) kick(3000);
+    // aviso en Inicio si lleva dias sin respaldar
+    try {
+      var ds = FT.driveStatus();
+      if ((ds.state === 'warn' || ds.state === 'stale') && /dashboard\.html/.test(location.pathname)) {
+        var es = FT.lang === 'es', root = document.querySelector('.ft-page'); if (!root || document.getElementById('ftDriveBanner')) return;
+        var d = document.createElement('div'); d.id = 'ftDriveBanner'; d.className = 'tap';
+        d.style.cssText = 'margin:10px 14px 0;padding:11px 13px;border-radius:14px;font-size:13px;font-weight:700;cursor:pointer;' + (ds.state === 'stale' ? 'background:#fde6e3;color:#a32a1d' : 'background:#fff3d6;color:#8a5a00');
+        d.textContent = ds.state === 'stale' ? (es ? '⚠️ Tus datos llevan ' + ds.days + ' días sin respaldar · Toca para arreglarlo' : '⚠️ Your data has gone ' + ds.days + ' days without a backup · Tap to fix') : (es ? '☁️ Respaldo pendiente desde hace ' + ds.days + ' días · Toca para arreglarlo' : '☁️ Backup pending for ' + ds.days + ' days · Tap to fix');
+        d.onclick = function () { FT.openDrive(); };
+        root.parentNode.insertBefore(d, root); // fuera de .ft-page: las pantallas reescriben su contenido
+      }
+    } catch (e) {}
+  });
+})();
+
 /* ── Movimientos: exportar / importar escogiendo qué (21-oct-2026) ──
    Grupos: gastos, ingresos (extras/ventas), cheques, ahorros (ahorro + emergencia), inversiones, transferencias. Ámbito: todo / solo hogar / solo personal. */
 FT.MOV_GROUPS = [
@@ -1764,6 +1974,7 @@ FT.clearAllData = function () {
     }
     toRemove.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
   } catch (e) {}
+  FT.del('ft_drive');   // "Borrar todo" apaga el respaldo en Drive: no debe subir un estado vacio
   FT.del('ft_hogar_backups');   // las copias del hogar tambien son datos tuyos y de tu pareja
   // CAUSA RAÍZ del "dato fantasma" (ej. abono viejo a una deuda compartida que
   // reaparece al visitar Hogar): el backend en GAS/Sheets sigue recordando la
