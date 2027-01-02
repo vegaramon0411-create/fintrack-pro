@@ -90,6 +90,17 @@
 .ch-m.bot{align-self:flex-start;background:var(--white);border:1px solid var(--border);border-bottom-left-radius:5px;}
 .ch-m.user{align-self:flex-end;background:var(--g-main);color:#fff;border-bottom-right-radius:5px;}
 .ch-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.ch-buy{background:var(--white);border-radius:16px;padding:12px 14px;margin:10px 0;box-shadow:0 2px 10px -4px rgba(20,20,30,.16);}
+.ch-buy-h{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;margin-bottom:6px;}
+.ch-buy-q{font-size:13px;font-weight:700;margin:4px 0 8px;}
+.ch-src{text-align:left;}.ch-src small{display:block;font-weight:500;color:var(--text3);font-size:11px;}
+.ch-chip.on{background:var(--g-light);border-color:var(--g-main);color:var(--g-dark);}
+.ch-buy-apr{display:block;font-size:12px;color:var(--text3);margin:10px 0 6px;}
+.ch-buy-apr input{display:block;width:100%;margin-top:4px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;font-size:15px;box-sizing:border-box;}
+.ch-go{display:block;width:100%;border:0;border-radius:12px;padding:11px;margin-top:10px;font-weight:800;font-size:14px;background:var(--g-main);color:#fff;font-family:inherit;cursor:pointer;}
+.ch-buy-v{display:inline-block;color:#fff;font-weight:800;font-size:12px;padding:4px 12px;border-radius:999px;margin:2px 0 8px;}
+.ch-buy-l{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:6px 0;border-bottom:1px solid var(--border);}
+.ch-buy-n{font-size:11px;color:var(--text3);text-align:center;margin-top:8px;}
 .ch-chip{border:1px solid var(--border);background:var(--white);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:600;color:var(--text2);font-family:inherit;cursor:pointer;}
 .ch-typing{align-self:flex-start;font-size:12px;color:var(--text3);padding:6px 4px;}
 .ch-err{background:#FFF3DF;color:#8a5a00;border-radius:12px;padding:10px 12px;font-size:12.5px;line-height:1.45;margin-bottom:10px;}
@@ -256,6 +267,7 @@
   <div id="viewChat" style="display:none">
     <div class="ch-msgs" id="chMsgs"></div>
     <div id="chProp"></div>
+    <div id="chBuy"></div>
     <div id="chErr"></div>
     <div id="chFile"></div>
     <div class="ch-composer">
@@ -494,7 +506,7 @@ function resetScanner() { document.getElementById('fileInput').value = ''; docum
    PERSONAL y el de LA CASA por separado). Nada se guarda sin que el usuario confirme la tarjeta;
    el guardado usa FT.addEntry, el mismo escritor del "＋" (cuentas, pendientes, hogar). */
 var curTab = 'scan', lastStep = 'upload';
-var CH = { sending: false, prop: null, err: null, file: null };
+var CH = { sending: false, prop: null, err: null, file: null, buy: null };
 var CH_CATS = [
   ['Supermercado', '🛒 Supermercado', '🛒 Grocery'], ['Renta', '🏠 Renta / Hipoteca', '🏠 Rent / Mortgage'],
   ['Gasolina', '⛽ Gasolina', '⛽ Gas'], ['Restaurantes', '🍔 Restaurantes', '🍔 Restaurants'],
@@ -562,11 +574,13 @@ function chProtocol() {
       'Responde SIEMPRE con UN solo objeto JSON crudo (sin markdown ni texto fuera del JSON): {"reply":"mensaje corto en texto plano","entries":[]}.\n' +
       '• Si el usuario te pide registrar o anotar un gasto o ingreso (ej. "gasté 40 en gasolina de la casa", "me pagaron 200 extra"), llena entries con objetos {"desc":"comercio o concepto","amount":40,"date":"YYYY-MM-DD","type":"gasto" o "ingreso","cat":"una de: ' + keys + '","hogar":true|false|null}. date = hoy (' + today + ') si no dice otra. hogar=true si dice casa u hogar, false si dice personal, null si no lo dijo (la app se lo pregunta con botones: NO lo preguntes en reply). amount siempre positivo.\n' +
       '• Si solo pregunta algo (cómo voy, cuánto puedo gastar, cómo va la casa, consejos), contesta en reply con cifras de los datos y deja entries vacío. Separa lo PERSONAL de lo de la CASA cuando aplique y avisa si algo se pasó del presupuesto.\n' +
+      '• Si el usuario pregunta si puede o debe COMPRAR algo (ej. "¿me puedo comprar unos audífonos de 4500?", "¿y si lo pago a 6 meses?"), agrega al JSON "purchase":{"desc":"qué es","amount":4500,"months":null|número,"apr":null|porcentaje anual} y en reply solo una frase corta (la app le pregunta de dónde saldría el dinero y calcula todo: NO des veredicto ni cifras). Si falta el monto, pídelo en reply y NO pongas purchase. En una pregunta de seguimiento ("¿y a 6 meses?") repite desc y amount de la compra anterior.\n' +
       '• Nunca registres nada que el usuario no haya pedido. La app le muestra los movimientos para que confirme antes de guardar.'
     : '\n\n=== CAPTURE MODE (this chat happens on the Scan screen) ===\n' +
       'ALWAYS reply with ONE raw JSON object (no markdown, no text outside the JSON): {"reply":"short plain-text message","entries":[]}.\n' +
       '• If the user asks you to log an expense or income (e.g. "spent 40 on gas for the house", "got paid 200 extra"), fill entries with objects {"desc":"merchant or concept","amount":40,"date":"YYYY-MM-DD","type":"gasto" or "ingreso","cat":"one of: ' + keys + '","hogar":true|false|null}. date = today (' + today + ') unless stated. hogar=true if they say house/household, false if personal, null if not stated (the app asks with buttons: do NOT ask it in reply). amount always positive.\n' +
       '• If they only ask something (how am I doing, how much can I spend, how is the household, advice), answer in reply with figures from the data and leave entries empty. Keep PERSONAL and HOUSEHOLD separate when relevant and warn if something went over budget.\n' +
+      '• If the user asks whether they can or should BUY something (e.g. "can I buy headphones for 4500?", "what if I pay in 6 months?"), add to the JSON "purchase":{"desc":"what it is","amount":4500,"months":null|number,"apr":null|annual percent} and in reply only one short sentence (the app asks where the money would come from and computes everything: do NOT give a verdict or figures). If the amount is missing, ask for it in reply and do NOT include purchase. On a follow-up ("what about 6 months?") repeat desc and amount of the previous purchase.\n' +
       '• Never log anything the user did not ask for. The app shows the movements for the user to confirm before saving.';
 }
 
@@ -576,7 +590,7 @@ function chParse(txt) {
     var a = txt.indexOf('{'), b = txt.lastIndexOf('}');
     if (a > -1 && b > a) { try { o = JSON.parse(txt.slice(a, b + 1)); } catch (e2) { o = null; } }
   }
-  if (o && typeof o === 'object' && !Array.isArray(o)) return { reply: String(o.reply || ''), entries: Array.isArray(o.entries) ? o.entries : [] };
+  if (o && typeof o === 'object' && !Array.isArray(o)) return { reply: String(o.reply || ''), entries: Array.isArray(o.entries) ? o.entries : [], purchase: (o.purchase && typeof o.purchase === 'object') ? o.purchase : null };
   return { reply: String(txt || ''), entries: [] };
 }
 
@@ -661,7 +675,7 @@ async function chRunText(text) {
   var p = chParse(data.reply);
   if (/^\s*[{]/.test(data.reply) && p.reply === data.reply) throw new Error('truncated'); // JSON cortado: no mostrarlo crudo ni cobrar
   var rows = p.entries.slice(0, 8).map(function (r) { return chNormRow(r, false); }).filter(function (r) { return r; });
-  return { reply: p.reply, rows: rows };
+  return { reply: p.reply, rows: rows, purchase: chNormBuy(p.purchase) };
 }
 
 async function chSend(preset) {
@@ -686,7 +700,9 @@ async function chSend(preset) {
           (skipped ? (L ? ' ' + skipped + ' ya existía' + (skipped === 1 ? '' : 'n') + ' y lo dejé omitido.' : ' ' + skipped + ' already existed and were skipped.') : '') + (out.cut ? (L ? ' ⚠️ El archivo es muy largo: solo leí las primeras filas; súbelo por partes para el resto.' : ' ⚠️ The file is very long: I only read the first rows; upload it in parts for the rest.') : '') + (L ? ' Revísalo y confirma abajo.' : ' Review and confirm below.')
         : (L ? 'No encontré movimientos en «' + out.name + '». Prueba con otra foto más clara o dime los datos escritos.' : 'I found no movements in "' + out.name + '". Try a clearer photo or type the details.');
     } else if (out.rows.length && !reply) reply = L ? 'Esto es lo que entendí. Revísalo y confirma abajo.' : 'Here is what I understood. Review and confirm below.';
+    if (out.purchase && !reply) reply = L ? '¡Va! Dime de dónde saldría el dinero y lo reviso con tus números reales.' : 'Sure! Tell me where the money would come from and I will check it against your real numbers.';
     FT.chatAppend('assistant', reply);
+    if (out.purchase) { CH.buy = out.purchase; CH.buy.step = 'src'; } else if (!file) CH.buy = null;
     if (out.rows.length) {
       if (CH.prop) CH.prop.rows = CH.prop.rows.concat(out.rows); // lo anterior sin confirmar se conserva
       else CH.prop = { rows: out.rows, acctId: chDefaultAcct() };
@@ -808,6 +824,78 @@ async function chDoSave(P) {
   chRender();
 }
 
+/* ── Asesor de compras: la app calcula, la IA explica ── */
+function chNormBuy(b) {
+  if (!b || typeof b !== 'object') return null;
+  var amt = typeof b.amount === 'string' ? FT.numMoney(b.amount) : (parseFloat(b.amount) || 0);
+  amt = Math.round(Math.abs(amt) * 100) / 100;
+  if (!amt || amt > 100000000) return null;
+  var mo = parseInt(b.months, 10), apr = parseFloat(b.apr);
+  return { desc: String(b.desc || '').slice(0, 80), amount: amt, months: (mo >= 1 && mo <= 60) ? mo : null, apr: (apr >= 0 && apr <= 300) ? apr : null };
+}
+function chBuyHTML() {
+  var B = CH.buy; if (!B) return '';
+  var L = es(), m = function (n) { return FT.money(n, { cents: true }); };
+  var head = '<div class="ch-buy-h"><b>🛒 ' + chEsc(B.desc || (L ? 'Compra' : 'Purchase')) + ' · ' + m(B.amount) + '</b><button type="button" class="ch-x" onclick="CH.buy=null;chRender(true)" aria-label="x">✕</button></div>';
+  if (B.step === 'src') {
+    var chips = FT.purchaseSources().map(function (x) {
+      return '<button type="button" class="ch-chip ch-src" onclick="chBuyPick(\'' + chEsc(x.key).replace(/'/g, '') + '\')">' + chEsc(x.icon + ' ' + x.label) + (x.bal != null ? '<small>' + (L ? 'libre ' : 'free ') + m(x.bal) + '</small>' : '<small>' + (L ? 'con o sin interés' : 'with or without interest') + '</small>') + '</button>';
+    }).join('');
+    return '<div class="ch-buy">' + head + '<div class="ch-buy-q">' + (L ? '¿De dónde saldría el dinero?' : 'Where would the money come from?') + '</div><div class="ch-chips">' + chips + '</div></div>';
+  }
+  if (B.step === 'months') {
+    var ms = [3, 6, 9, 12, 18, 24].map(function (n) { return '<button type="button" class="ch-chip' + (B.months === n ? ' on' : '') + '" onclick="CH.buy.months=' + n + ';chRender(true)">' + n + (L ? ' meses' : ' mo') + '</button>'; }).join('');
+    return '<div class="ch-buy">' + head + '<div class="ch-buy-q">' + (L ? '¿A cuántos meses?' : 'Over how many months?') + '</div><div class="ch-chips">' + ms + '</div>' +
+      '<label class="ch-buy-apr">' + (L ? 'Interés anual % (0 si es sin intereses)' : 'Annual interest % (0 if interest-free)') + '<input id="chApr" type="number" inputmode="decimal" min="0" step="0.1" value="' + (B.apr != null ? B.apr : 0) + '"></label>' +
+      '<button type="button" class="ch-go" onclick="chBuyMonths()">' + (L ? 'Calcular' : 'Calculate') + '</button></div>';
+  }
+  var c = B.calc; if (!c) return '';
+  var vc = { si: '#1f9d55', ajuste: '#e6a100', no: '#c0392b' }[c.verdict], vl = { si: L ? 'SÍ' : 'YES', ajuste: L ? 'SÍ, CON AJUSTE' : 'YES, WITH AN ADJUSTMENT', no: L ? 'MEJOR NO' : 'BETTER NOT' }[c.verdict];
+  var ln = function (a, b, neg) { return '<div class="ch-buy-l"><span>' + a + '</span><b' + (neg ? ' style="color:#c0392b"' : '') + '>' + b + '</b></div>'; };
+  var rows = '';
+  if (c.balBefore != null) rows += ln(chEsc(c.months ? (c.payAcctLabel || c.srcLabel) : c.srcLabel) + (L ? ' hoy' : ' today'), m(c.balBefore)) + ln(L ? (c.months ? 'Tras el primer pago' : 'Después de comprar') : (c.months ? 'After first payment' : 'After buying'), m(c.balAfter), c.balAfter < 0);
+  if (c.payDays != null && c.reserved > 0) rows += ln((L ? 'Pagos antes del cheque (' : 'Bills before paycheck (') + c.payDays + (L ? ' d)' : ' d)'), '−' + m(c.reserved));
+  if (c.afterReserved != null) rows += ln(L ? 'Cuenta ya con esos pagos' : 'Account after those bills', m(c.afterReserved), c.afterReserved < 0);
+  if (c.availAfter != null) rows += ln(L ? 'Disponible del mes' : 'Available this month', m(c.availBefore) + ' → ' + m(c.availAfter), c.availAfter < 0);
+  if (c.months) rows += ln(L ? 'Pago mensual' : 'Monthly payment', m(c.plan.monthly));
+  return '<div class="ch-buy" style="border-left:6px solid ' + vc + '">' + head + '<div class="ch-buy-v" style="background:' + vc + '">' + vl + '</div><div>' + rows + '</div>' +
+    '<button type="button" class="ch-go" onclick="FT.purchaseReport(CH.buy.calc)">📄 ' + (L ? 'Ver reporte del impacto' : 'See impact report') + '</button>' +
+    '<div class="ch-buy-n">' + (L ? 'Orientación, no asesoría financiera' : 'Guidance, not financial advice') + '</div></div>';
+}
+function chBuyPick(key) {
+  var B = CH.buy; if (!B) return;
+  if (key === 'months:') { B.step = 'months'; B.key = key; chRender(true); return; }
+  chBuyRun(key);
+}
+function chBuyMonths() {
+  var B = CH.buy; if (!B) return;
+  var apr = parseFloat((document.getElementById('chApr') || {}).value);
+  B.apr = isFinite(apr) && apr >= 0 ? apr : 0;
+  if (!B.months) B.months = 6;
+  chBuyRun('months:');
+}
+async function chBuyRun(key) {
+  var B = CH.buy; if (!B || CH.sending) return;
+  var c = FT.purchaseCalc({ desc: B.desc, amount: B.amount, key: key, months: B.months, apr: B.apr });
+  if (!c) { CH.err = es() ? 'No pude calcular esa compra.' : 'I could not compute that purchase.'; chRender(); return; }
+  B.calc = c; B.step = 'done'; B.key = key;
+  var L = es(); CH.sending = true; CH.err = null;
+  FT.chatAppend('user', c.srcIcon + ' ' + (c.months ? (L ? 'A ' + c.months + ' meses' : c.months + ' months') : c.srcLabel));
+  chRender();
+  var text = '';
+  try {
+    var res = await FT.apiFetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context: FT.buildFinanceContext() + FT.purchasePrompt(c), messages: [{ role: 'user', content: L ? 'Explícame esta compra.' : 'Explain this purchase to me.' }], lang: FT.lang }) });
+    var data = await res.json();
+    if (!res.ok || !data.success || !data.reply) throw new Error('empty');
+    var p = chParse(data.reply);
+    if (/^\s*[{]/.test(data.reply) && p.reply === data.reply) throw new Error('truncated');
+    text = p.reply;
+  } catch (e) { text = ''; }
+  FT.chatAppend('assistant', text || FT.purchaseFallbackText(c));
+  CH.sending = false;
+  chRender();
+}
+
 /* ── Pantalla ── */
 function chRender(keepScroll) {
   var L = es(), hist = FT.chatHistory(), msgs = document.getElementById('chMsgs'); if (!msgs) return;
@@ -822,6 +910,7 @@ function chRender(keepScroll) {
   if (CH.sending) h += '<div class="ch-typing">' + (L ? 'Analizando…' : 'Analyzing…') + '</div>';
   msgs.innerHTML = h;
   document.getElementById('chProp').innerHTML = chPropHTML();
+  document.getElementById('chBuy').innerHTML = chBuyHTML();
   document.getElementById('chErr').innerHTML = CH.err ? '<div class="ch-err">⚠️ ' + chEsc(CH.err) + '</div>' : '';
   document.getElementById('chFile').innerHTML = CH.file ? '<div class="ch-file">📎 <span>' + chEsc(CH.file.name) + '</span><button type="button" class="ch-x" onclick="CH.file=null;chRender(true)">✕</button></div>' : '';
   var ta = document.getElementById('chTxt');
