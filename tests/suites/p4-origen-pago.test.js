@@ -109,4 +109,18 @@ module.exports = async function (t, lib) {
   FT.deleteTx(77);
   t.check('borrar el gasto devuelve el dinero al fondo (de 100 a 200)', FT.savingsFunds()[0].actual === 200 && FT.data().transactions.length === 0, FT.savingsFunds()[0].actual);
   r.close();
+  // ── cuenta del hogar sin pareja conectada ──
+  r = await lib.load('/config.html', {}); w = r.w; d = r.d;
+  t.check('Configuracion ofrece "Cuentas conjuntas" aunque la pareja no este conectada', /Cuentas conjuntas/.test(d.body.textContent) && !w.FT.hogarConnected());
+  w.FT.checkingAccountsScreen(true); await lib.sleep(300);
+  t.check('la pantalla de cuentas conjuntas abre sin pareja y permite agregar', /Agregar cuenta/.test(d.body.textContent) && r.errors.length === 0, r.errors.join(' | '));
+  r.close();
+  r = await lib.load('/dashboard.html', { ls: { ft_checking_balance: [{ id: 'h1', name: 'House', amount: 2000, hogar: true }], ft_data: { transactions: [], emergency: 0 } } }); w = r.w; FT = w.FT;
+  FT.addEntry({ type: 'ingreso', desc: 'S', amount: 3000, date: today, incomeKind: 'extra' });
+  var ah = FT.personalAvailable();
+  var eh = FT.addEntry({ type: 'gasto', desc: 'Renta casa', amount: 500, date: today, cat: '🏠 Hogar', hogar: true, checkingAccountId: 'h1' });
+  t.check('gasto del hogar sin pareja: queda marcado hogar, sale de la cuenta conjunta y NO baja lo personal', eh.hogar === true && FT.checking()[0].amount === 1500 && FT.personalAvailable() === ah, eh.hogar + ' / ' + FT.checking()[0].amount + ' / ' + FT.personalAvailable());
+  var ep = FT.addEntry({ type: 'gasto', desc: 'Cafe', amount: 5, date: today, cat: '🛒 Supermercado' });
+  t.check('un gasto personal normal sigue bajando lo personal', ep.hogar === false && FT.personalAvailable() === ah - 5);
+  r.close();
 };

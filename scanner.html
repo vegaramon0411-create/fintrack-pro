@@ -116,6 +116,8 @@
 .ch-edit{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 0 10px;}
 .ch-edit input,.ch-edit select,.ch-sel{width:100%;border:1.5px solid var(--border);border-radius:10px;padding:8px 10px;font-size:13px;font-family:inherit;background:var(--white);color:var(--text);outline:none;}
 .ch-edit .w2{grid-column:1 / -1;}
+.ch-edit>*{min-width:0;max-width:100%;box-sizing:border-box;}
+.ch-edit input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;text-align:left;min-height:38px;}
 .ch-warn{font-size:12px;color:#8a5a00;background:#FFF3DF;border-radius:9px;padding:7px 10px;margin:8px 0;}
 .ch-bulk{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--text2);margin-bottom:8px;}
 .ch-composer{position:sticky;bottom:calc(92px + env(safe-area-inset-bottom));display:flex;gap:8px;align-items:flex-end;background:var(--white);border:1px solid var(--border);border-radius:18px;padding:8px;box-shadow:0 4px 16px rgba(20,20,30,.08);}
@@ -385,12 +387,12 @@ function pickType(btn, type) {
     else lbl.textContent = es() ? '¿Este registro es del hogar o personal?' : 'Household or personal?';
   }
   var field = document.getElementById('scannerHogarField');
-  if (field) field.style.display = FT.hogarConnected() && ['gasto', 'inversion', 'ahorro', 'suscripcion'].indexOf(type) > -1 ? '' : 'none';
+  if (field) field.style.display = hogOn() && ['gasto', 'inversion', 'ahorro', 'suscripcion'].indexOf(type) > -1 ? '' : 'none';
 }
 
 function initScanHogarToggle(cat) {
   var field = document.getElementById('scannerHogarField'); if (!field) return;
-  if (!FT.hogarConnected()) { field.style.display = 'none'; return; }
+  if (!hogOn()) { field.style.display = 'none'; return; }
   field.style.display = '';
   scanIsHogar = SCAN_AUTO_HOGAR.indexOf(cat) > -1;
   setScanHogar(scanIsHogar);
@@ -421,8 +423,8 @@ function saveEntry() {
     return;
   }
 
-  var entry = { id: Date.now(), type: currentType, desc: desc, amount: amount, date: date, note: note, cat: cat, source: 'scanner', hogar: FT.hogarConnected() ? scanIsHogar : undefined };
-  var hogarNow = FT.hogarConnected() && scanIsHogar;
+  var entry = { id: Date.now(), type: currentType, desc: desc, amount: amount, date: date, note: note, cat: cat, source: 'scanner', hogar: hogOn() ? scanIsHogar : undefined };
+  var hogarNow = hogOn() && scanIsHogar;
 
   if (currentType === 'ahorro') {
     // El tipo "ahorro" del scanner siempre fue, en los datos, un aporte al fondo
@@ -591,9 +593,9 @@ function chNormRow(r, fromFile) {
   var refund = rt === 'gasto' && raw < 0; // monto negativo en un gasto = reembolso: se trata como ingreso, omitido hasta que el usuario lo active
   if (refund) type = 'ingreso';
   var hogar = false;
-  if (FT.hogarConnected()) hogar = r.hogar === true ? true : (r.hogar === false ? false : null);
+  if (hogOn()) hogar = r.hogar === true ? true : (r.hogar === false ? false : null);
   var row = { desc: String(r.desc || r.merchant || (es() ? 'Sin descripción' : 'No description')).slice(0, 80), amount: amount, date: date, type: type, cat: chCatIdx(r.cat || r.category), hogar: hogar, skip: false, dup: false, sug: null };
-  if (type === 'gasto' && hogar === null && FT.hogarConnected()) {
+  if (type === 'gasto' && hogar === null && hogOn()) {
     var mem = chScopeMemory(), mk = chMerchantKey(row.desc);
     if (mk && typeof mem[mk] === 'boolean') { row.hogar = mem[mk]; row.sug = 'mem'; }
     else { var ck = CH_CATS[row.cat][0]; if (typeof CH_HOGAR_CATS[ck] === 'boolean') { row.hogar = CH_HOGAR_CATS[ck]; row.sug = 'cat'; } }
@@ -697,6 +699,8 @@ async function chSend(preset) {
   chRender();
 }
 
+/* Hogar activo: pareja conectada O ya hay una cuenta conjunta registrada (se pueden anotar gastos de la casa antes de que la pareja entre). */
+function hogOn() { return FT.hogarConnected() || FT.checking().some(function (a) { return a.hogar; }); }
 function chDefaultAcct() {
   var id = (FT.user() || {}).defaultAccountId;
   var list = FT.checking();
@@ -707,7 +711,7 @@ function chDefaultAcct() {
 /* ── Tarjeta de confirmación ── */
 function chPropHTML() {
   var P = CH.prop; if (!P) return '';
-  var L = es(), hg = FT.hogarConnected(), autoOpen = P.rows.length <= 3;
+  var L = es(), hg = hogOn(), autoOpen = P.rows.length <= 3;
   var live = P.rows.filter(function (r) { return !r.skip; });
   var gasto = live.filter(function (r) { return r.type === 'gasto'; }).reduce(function (a, r) { return a + r.amount; }, 0);
   var ingreso = live.filter(function (r) { return r.type === 'ingreso'; }).reduce(function (a, r) { return a + r.amount; }, 0);
@@ -766,7 +770,7 @@ function chEdit(i, f, v) {
   else if (f === 'amount') { var n = Math.abs(parseFloat(v) || 0); if (n) r.amount = n; }
   else if (f === 'date') { if (chValidDate(v)) r.date = v; }
   else if (f === 'cat') r.cat = parseInt(v, 10) || 0;
-  else if (f === 'type') { r.type = v === 'ingreso' ? 'ingreso' : 'gasto'; if (r.type === 'gasto' && FT.hogarConnected() && typeof r.hogar !== 'boolean') r.hogar = null; if (r.type === 'ingreso') r.sug = null; }
+  else if (f === 'type') { r.type = v === 'ingreso' ? 'ingreso' : 'gasto'; if (r.type === 'gasto' && hogOn() && typeof r.hogar !== 'boolean') r.hogar = null; if (r.type === 'ingreso') r.sug = null; }
   chRender(true);
 }
 function chDiscard() { CH.prop = null; chRender(); }

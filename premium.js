@@ -4350,7 +4350,8 @@ FT.addEntry = function (o) {
   if (!o.desc || !amount || !o.date) return null;
   var es = FT.lang === 'es';
   var name = FT.userName();
-  var hogar = FT.hogarConnected() ? !!o.hogar : undefined;
+  // Con una cuenta conjunta registrada, el gasto del hogar se marca como tal aunque tu pareja aun no se conecte (no baja tu presupuesto personal).
+  var hogar = (FT.hogarConnected() || FT.checking().some(function (a) { return a.hogar; })) ? !!o.hogar : undefined;
 
   var cat = o.cat;
   if (o.type === 'ingreso') cat = '💰 Ingreso';
@@ -5090,7 +5091,7 @@ FT.openTransfer = function (opts) {
   function endpoints() {
     var out = [];
     FT.checking().filter(function (c) { return !c.hogar; }).forEach(function (a) { out.push({ type: 'account', id: a.id, label: '🏦 ' + a.name, sub: FT.money(FT.accountTotal(a), { cents: true }) }); });
-    if (FT.hogarConnected()) FT.checking().filter(function (c) { return c.hogar; }).forEach(function (a) { out.push({ type: 'account', id: a.id, label: '🏠 ' + a.name, sub: FT.money(FT.accountTotal(a), { cents: true }) }); });
+    FT.checking().filter(function (c) { return c.hogar; }).forEach(function (a) { out.push({ type: 'account', id: a.id, label: '🏠 ' + a.name, sub: FT.money(FT.accountTotal(a), { cents: true }) }); });
     FT.savingsFunds().forEach(function (f) { out.push({ type: 'fund', id: f.id, label: f.emoji + ' ' + f.name, sub: FT.money(f.actual, { cents: true }) }); });
     out.push({ type: 'emerg', id: null, label: '🛡️ ' + (L ? 'Emergencia' : 'Emergency'), sub: FT.money(FT.emergencyBalance(), { cents: true }) });
     return out;
@@ -8724,6 +8725,29 @@ FT.showSplash = function (force) {
     setTimeout(check, Math.max(0, MIN - (now - t0)) + 20);
     setTimeout(finish, Math.max(0, MAX - (now - t0)));
   } catch (e) {}
+};
+// Acceso rapido en la pantalla del telefono (1-ene-2027): solo en celulares/tablets y solo si la app aun no esta instalada.
+window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); FT._installEvt = e; });
+window.addEventListener('appinstalled', function () { FT._installEvt = null; });
+FT.canInstall = function () {
+  try {
+    var ua = navigator.userAgent || '', mobile = /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    if (!mobile) return false;
+    if (navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)) return false;
+    return true;
+  } catch (e) { return false; }
+};
+FT.openInstall = function () {
+  var L = FT.lang === 'es';
+  if (FT._installEvt) { var ev = FT._installEvt; FT._installEvt = null; try { ev.prompt(); } catch (e) {} return; }
+  var ios = /iPhone|iPad|iPod|Macintosh/i.test(navigator.userAgent || '');
+  var steps = ios
+    ? (L ? ['Toca el botón <b>Compartir</b> (el cuadro con la flecha hacia arriba), abajo o arriba en Safari.', 'Baja y elige <b>Añadir a pantalla de inicio</b>.', 'Toca <b>Añadir</b>. Listo: FinTrack queda como una app más en tu pantalla.'] : ['Tap the <b>Share</b> button (the square with an up arrow) in Safari.', 'Scroll down and choose <b>Add to Home Screen</b>.', 'Tap <b>Add</b>. Done: FinTrack sits on your screen like any other app.'])
+    : (L ? ['Toca el menú <b>⋮</b> de tu navegador (arriba a la derecha).', 'Elige <b>Instalar app</b> o <b>Agregar a la pantalla principal</b>.', 'Confirma. Listo: FinTrack queda como una app más en tu pantalla.'] : ['Tap your browser\'s <b>⋮</b> menu (top right).', 'Choose <b>Install app</b> or <b>Add to Home screen</b>.', 'Confirm. Done: FinTrack sits on your screen like any other app.']);
+  FT.sheet({ title: '📲 ' + (L ? 'Agregar a tu pantalla' : 'Add to your screen'),
+    html: '<p style="font-size:13px;color:var(--text2);margin:2px 0 10px">' + (L ? 'Así abres FinTrack con un toque, sin buscar el link.' : 'Open FinTrack with one tap, no link needed.') + '</p>' +
+      steps.map(function (s2, i) { return '<div style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--hair)"><div style="width:24px;height:24px;border-radius:99px;background:var(--g-light);color:var(--g-dark);font-weight:900;font-size:12px;display:grid;place-items:center;flex-shrink:0">' + (i + 1) + '</div><div style="font-size:13px;line-height:1.4">' + s2 + '</div></div>'; }).join(''),
+    actions: [{ label: L ? 'Entendido' : 'Got it', primary: true, onClick: function () {} }] });
 };
 if (!/jsdom/i.test(navigator.userAgent || '')) {
   FT.showSplash();
