@@ -6340,6 +6340,9 @@ button{font-family:var(--ui-font);}
 /* MENÚ INFERIOR (§4.9) */
 .ft-nav{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));max-width:calc(var(--ft-appw) - 24px);margin:0 auto;display:flex;align-items:center;gap:2px;padding:6px;border-radius:999px;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.9);box-shadow:0 10px 30px -8px rgba(17,19,24,.22),0 1px 0 rgba(255,255,255,.9) inset,0 0 0 .5px rgba(17,19,24,.08);z-index:80;}
 .ft-fab{position:fixed;right:calc(50% - var(--ft-appw)/2 + 18px);bottom:calc(104px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,var(--g-dark),var(--g-main));display:grid;place-items:center;font-size:23px;box-shadow:0 8px 20px rgba(15,81,50,.35);cursor:pointer;border:none;z-index:60;color:#fff;padding:0;}
+/* App instalada en la pantalla de inicio (iPhone/Android): la barra baja casi al borde; el margen de la rayita de inicio se reduce para que no flote tan arriba. Safari normal y computadora no cambian. */
+@media (display-mode:standalone){.ft-nav{bottom:calc(6px + env(safe-area-inset-bottom)*.4);}.ft-fab{bottom:calc(96px + env(safe-area-inset-bottom)*.4);}}
+html.ft-standalone .ft-nav{bottom:calc(6px + env(safe-area-inset-bottom)*.4);}html.ft-standalone .ft-fab{bottom:calc(96px + env(safe-area-inset-bottom)*.4);}
 @media(max-width:479px){.ft-fab{right:18px;}}
 .ft-fab-badge{position:absolute;top:-3px;right:-3px;background:var(--red);color:#fff;font-size:9px;font-weight:800;width:17px;height:17px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--white);}
 .ft-nav-item{flex:1;min-width:0;height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-family:-apple-system,"SF Pro Text","SF Pro Display",BlinkMacSystemFont,"Inter","Helvetica Neue",Arial,sans-serif;font-size:10.5px;font-weight:500;letter-spacing:-.1px;color:#3C3C43;cursor:pointer;background:none;border:none;border-radius:999px;text-decoration:none;transition:background .18s ease;}
@@ -9196,6 +9199,7 @@ FT.showSplash = function (force) {
 // Acceso rapido en la pantalla del telefono (1-ene-2027): solo en celulares/tablets y solo si la app aun no esta instalada.
 window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); FT._installEvt = e; });
 window.addEventListener('appinstalled', function () { FT._installEvt = null; });
+try { if (navigator.standalone === true) document.documentElement.classList.add('ft-standalone'); } catch (e) {} // iPhone instalada: respaldo por si el navegador no reporta display-mode
 FT.canInstall = function () {
   try {
     var ua = navigator.userAgent || '', mobile = /Android|iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);

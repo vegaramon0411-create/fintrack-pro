@@ -17,6 +17,10 @@ module.exports = async function (t, lib) {
   ua(desk); w.render(); await lib.sleep(100);
   t.check('en computadora la fila no aparece', !/Agregar a la pantalla de inicio/.test(d.getElementById('root').textContent), w.FT.canInstall() + ' ' + w.navigator.userAgent);
   // Consejo antes de entrar (login.html): solo celulares, se puede saltar y no vuelve
+  // Barra de abajo mas pegada al borde solo con la app instalada
+  var css = [].slice.call(d.querySelectorAll('style')).map(function (x) { return x.textContent; }).join('');
+  t.check('instalada: la barra y el boton de chat bajan (solo con la app instalada)', /display-mode:standalone\)\{\.ft-nav\{bottom:calc\(6px/.test(css) && /html\.ft-standalone \.ft-nav\{bottom:calc\(6px/.test(css) && /\.ft-nav\{position:fixed;[^}]*bottom:calc\(14px \+ env/.test(css));
+
   var r2 = await lib.load('/login.html', { ls: { ft_user_setup: '', ft_user: '' } }); var w2 = r2.w, d2 = r2.d;
   function ua2(s) { Object.defineProperty(w2.navigator, 'userAgent', { value: s, configurable: true }); }
   var tip = d2.getElementById('installTip');
