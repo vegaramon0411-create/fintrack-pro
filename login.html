@@ -203,6 +203,15 @@
       <div class="lg-t" data-es="Bienvenido" data-en="Welcome">Bienvenido</div>
       <div class="lg-s" data-es="Entra con tu cuenta de Google para acceder a tu panel. Tus datos se guardan solo en este dispositivo." data-en="Sign in with your Google account to access your dashboard. Your data is stored only on this device.">Entra con tu cuenta de Google para acceder a tu panel. Tus datos se guardan solo en este dispositivo.</div>
 
+      <div id="installTip" style="display:none;background:#fff;border:1px solid var(--hair);border-radius:16px;padding:12px 14px;margin-bottom:14px;box-shadow:0 2px 10px -4px rgba(20,20,30,.12);text-align:left">
+        <div style="font-size:13px;font-weight:800;margin-bottom:3px">📲 <span data-es="Consejo: ponla en tu pantalla de inicio" data-en="Tip: add it to your home screen">Consejo: ponla en tu pantalla de inicio</span></div>
+        <div style="font-size:12px;color:var(--text3);line-height:1.45;margin-bottom:10px" data-es="Así abres FinTrack con un toque, como cualquier app. Es opcional." data-en="Open FinTrack with one tap, like any app. It's optional.">Así abres FinTrack con un toque, como cualquier app. Es opcional.</div>
+        <div style="display:flex;gap:8px">
+          <button type="button" id="installHow" onclick="FT.openInstall()" style="flex:1;border:0;border-radius:12px;padding:9px;font-weight:700;font-size:13px;background:var(--g-main);color:#fff" data-es="Cómo hacerlo" data-en="Show me how">Cómo hacerlo</button>
+          <button type="button" id="installSkip" onclick="installTipSkip()" style="flex:1;border:1px solid var(--hair);border-radius:12px;padding:9px;font-weight:700;font-size:13px;background:#fff;color:var(--text3)" data-es="Saltar" data-en="Skip">Saltar</button>
+        </div>
+      </div>
+
       <button class="lg-btn google" id="btnGoogle" onclick="signInWithGoogle()">
         <svg class="g-ic" viewBox="0 0 24 24">
           <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
@@ -753,9 +762,21 @@ function doFinishSetup() {
   }, 30);
 }
 
+/* ─── Consejo de instalar en pantalla de inicio (1a vez, solo celulares, se puede saltar) ─── */
+function installTipSkip() {
+  try { localStorage.setItem('ft_install_tip_skip', '1'); } catch (e) {}
+  var t = document.getElementById('installTip'); if (t) t.style.display = 'none';
+}
+function installTipInit() {
+  var skipped = false; try { skipped = !!localStorage.getItem('ft_install_tip_skip'); } catch (e) {}
+  var t = document.getElementById('installTip');
+  if (t && !skipped && FT.canInstall && FT.canInstall()) t.style.display = 'block';
+}
+
 /* ─── INIT ─── */
 (function initLogin() {
   lgSetLang(FT.lang || 'es');
+  installTipInit();
   var saved = null;
   try { saved = JSON.parse(localStorage.getItem('ft_user') || sessionStorage.getItem('ft_user') || 'null'); } catch (e) {}
   if (saved && saved.setupDone && FT.getRaw('ft_user_setup') && !/[?&]renew=1/.test(location.search)) location.replace('dashboard.html');

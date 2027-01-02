@@ -16,6 +16,17 @@ module.exports = async function (t, lib) {
   t.check('con el aviso nativo (Android/Chrome) lo lanza directo', called === 1);
   ua(desk); w.render(); await lib.sleep(100);
   t.check('en computadora la fila no aparece', !/Agregar a la pantalla de inicio/.test(d.getElementById('root').textContent), w.FT.canInstall() + ' ' + w.navigator.userAgent);
+  // Consejo antes de entrar (login.html): solo celulares, se puede saltar y no vuelve
+  var r2 = await lib.load('/login.html', { ls: { ft_user_setup: '', ft_user: '' } }); var w2 = r2.w, d2 = r2.d;
+  function ua2(s) { Object.defineProperty(w2.navigator, 'userAgent', { value: s, configurable: true }); }
+  var tip = d2.getElementById('installTip');
+  ua2(desk); w2.installTipInit(); t.check('login: en computadora no sale el consejo', tip.style.display === 'none');
+  ua2(iph); w2.installTipInit(); t.check('login: en iPhone sale el consejo', tip.style.display === 'block');
+  d2.getElementById('installSkip').click();
+  t.check('login: Saltar lo oculta', tip.style.display === 'none');
+  w2.installTipInit(); t.check('login: despues de saltar no vuelve', tip.style.display === 'none');
+  r2.close();
+
   t.check('sin errores', r.errors.length === 0, r.errors.join(' | '));
   r.close();
 };
