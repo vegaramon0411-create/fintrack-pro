@@ -773,7 +773,7 @@ function lgDriveFind() {
   var done = function () { if (btn) btn.disabled = false; };
   if (btn) btn.disabled = true;
   FT._driveToken(true).then(function (tok) {
-    return FT.driveList(tok).then(function (files) {
+    return FT._driveSame(tok, googleUser.email).then(function (same) { if (!same) throw new Error('account'); return FT.driveList(tok); }).then(function (files) {
       if (!files.length) { FT.toast(L ? 'No encontré respaldos en tu Drive.' : 'No backups found in your Drive.'); done(); return; }
       return FT.driveFetch(tok, files[0].id).then(function (b) {
         var c = FT.backupCounts(b), when = String(files[0].modifiedTime || '').slice(0, 10);
@@ -785,7 +785,7 @@ function lgDriveFind() {
         });
       });
     });
-  }).catch(function () { FT.toast(L ? 'No pude conectar con tu Drive. Intenta de nuevo.' : 'Could not reach your Drive. Try again.'); done(); });
+  }).catch(function (e) { FT.toast(/account/.test(e && e.message) ? (L ? 'Elegiste otra cuenta de Google. Usa la misma con la que entraste.' : 'You picked a different Google account. Use the one you signed in with.') : (L ? 'No pude conectar con tu Drive. Intenta de nuevo.' : 'Could not reach your Drive. Try again.')); done(); });
 }
 
 /* ─── Consejo de instalar en pantalla de inicio (1a vez, solo celulares, se puede saltar) ─── */

@@ -82,9 +82,33 @@ module.exports = async function (t, lib) {
   t.check('restaurar devuelve cuentas y movimientos', FT.checking().length === 1 && FT.data().transactions.length === 1 && FT.getRaw('ft_user_setup') === '1');
   t.check('antes de restaurar se guarda una copia de lo que habia', !!localStorage_get(w, 'ft_pre_restore'));
 
+  // Revision independiente: protecciones
+  var bigTx = []; for (var q = 0; q < 14; q++) bigTx.push({ id: 100 + q, type: 'gasto', desc: 'X' + q, amount: 1, date: today });
+  var bigBk = { _meta: { app: 'FinTrack Pro', version: 2, via: 'drive', exportedAt: new Date().toISOString(), user: 'Ramon', email: 'ramon@test.com' }, data: { ft_data: JSON.stringify({ transactions: bigTx, emergency: 0 }), ft_checking_balance: JSON.stringify([{ id: 'c1', name: 'Checking', amount: 5 }]) } };
+  drive.files = [{ id: 'big1', name: 'fintrack-respaldo-' + today + '.json', modifiedTime: new Date(Date.now() + 60000).toISOString(), content: JSON.stringify(bigBk) }];
+  rr = await FT.driveBackupNow({});
+  t.check('no reemplaza un respaldo mucho mas grande con uno casi vacio', !rr.ok && rr.err === 'smaller' && drive.files[0].content === JSON.stringify(bigBk) && /con más datos|bastante más/.test(FT.driveErrText(rr.err)));
+  rr = await FT.driveBackupNow({ force: true });
+  t.check('con confirmacion (forzar) si lo reemplaza', rr.ok && drive.files[0].content !== JSON.stringify(bigBk));
+  FT.saveDebts && FT.saveDebts([{ id: 1, name: 'Mia', balance: 10 }, { id: 2, name: 'DeLaPareja', balance: 20, _fromPartner: true }]);
+  var pl = FT.drivePayload();
+  t.check('el respaldo no incluye lo que vino de la pareja', /Mia/.test(pl.data.ft_debts) && !/DeLaPareja/.test(pl.data.ft_debts), pl.data.ft_debts);
+  FT.applyBackup({ data: { ft_premium: 'HACK', ft_hogar: '{"connected":true}', ft_debts: '[]' } });
+  t.check('restaurar ignora claves que no son datos (licencia, hogar)', FT.getRaw('ft_premium') !== 'HACK' && FT.getRaw('ft_hogar') !== '{"connected":true}');
+  FT.set('ft_goals', [{ id: 7, name: 'Viejo', target: 100, saved: 0 }]);
+  FT.driveApply(bigBk, 'ramon@test.com');
+  t.check('restaurar deja los datos como el respaldo (limpia lo que no viene)', FT.goals().length === 0 && FT.data().transactions.length === 14);
+  var origSet = w.Storage.prototype.setItem;
+  w.Storage.prototype.setItem = function (k, v) { if (k === 'ft_pre_restore') throw new Error('quota'); return origSet.call(this, k, v); };
+  var snapTx = FT.data().transactions.length, thrown = '';
+  try { FT.driveApply(JSON.parse(drive.files[0].content), 'ramon@test.com'); } catch (e) { thrown = e.message; }
+  w.Storage.prototype.setItem = origSet;
+  t.check('si no se puede guardar la copia de lo actual, no restaura', thrown === 'no_copy' && FT.data().transactions.length === snapTx);
+  FT.saveUser(Object.assign(FT.user(), { email: 'ramon@test.com' }));
+
   // Borrar todo apaga el respaldo
   FT.clearAllData(); await lib.sleep(50);
-  t.check('"Borrar todo" apaga el respaldo en Drive', FT.driveStatus().state === 'off');
+  t.check('"Borrar todo" apaga el respaldo en Drive y borra la copia temporal', FT.driveStatus().state === 'off' && !localStorage_get(w, 'ft_pre_restore'));
   t.check('sin errores', r.errors.length === 0, r.errors.join(' | '));
   r.close();
 
