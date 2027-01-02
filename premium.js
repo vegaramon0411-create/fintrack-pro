@@ -4350,7 +4350,8 @@ FT.addEntry = function (o) {
   if (!o.desc || !amount || !o.date) return null;
   var es = FT.lang === 'es';
   var name = FT.userName();
-  var hogar = FT.hogarConnected() ? !!o.hogar : undefined;
+  // Con una cuenta conjunta registrada, el gasto del hogar se marca como tal aunque tu pareja aun no se conecte (no baja tu presupuesto personal).
+  var hogar = (FT.hogarConnected() || FT.checking().some(function (a) { return a.hogar; })) ? !!o.hogar : undefined;
 
   var cat = o.cat;
   if (o.type === 'ingreso') cat = '💰 Ingreso';
@@ -5090,7 +5091,7 @@ FT.openTransfer = function (opts) {
   function endpoints() {
     var out = [];
     FT.checking().filter(function (c) { return !c.hogar; }).forEach(function (a) { out.push({ type: 'account', id: a.id, label: '🏦 ' + a.name, sub: FT.money(FT.accountTotal(a), { cents: true }) }); });
-    if (FT.hogarConnected()) FT.checking().filter(function (c) { return c.hogar; }).forEach(function (a) { out.push({ type: 'account', id: a.id, label: '🏠 ' + a.name, sub: FT.money(FT.accountTotal(a), { cents: true }) }); });
+    FT.checking().filter(function (c) { return c.hogar; }).forEach(function (a) { out.push({ type: 'account', id: a.id, label: '🏠 ' + a.name, sub: FT.money(FT.accountTotal(a), { cents: true }) }); });
     FT.savingsFunds().forEach(function (f) { out.push({ type: 'fund', id: f.id, label: f.emoji + ' ' + f.name, sub: FT.money(f.actual, { cents: true }) }); });
     out.push({ type: 'emerg', id: null, label: '🛡️ ' + (L ? 'Emergencia' : 'Emergency'), sub: FT.money(FT.emergencyBalance(), { cents: true }) });
     return out;
