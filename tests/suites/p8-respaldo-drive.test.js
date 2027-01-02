@@ -132,6 +132,20 @@ module.exports = async function (t, lib) {
   t.check('restaura el respaldo en el telefono nuevo', w3.FT.checking().length === 1 && w3.FT.data().transactions.length === 1 && w3.FT.getRaw('ft_user_setup') === '1' && w3.FT.driveStatus().state === 'ok');
   r3.close();
 
+  // Pantalla de recuperar datos al entrar en un dispositivo sin datos
+  var r4 = await lib.load('/login.html', { ls: { ft_user_setup: '', ft_user: '' } }); var w4 = r4.w, d4 = r4.d;
+  w4.google = w.google; w4.googleUser = { name: 'Ramon', email: 'ramon@test.com' };
+  w4.FT.checkAccess = function () { return Promise.resolve({ access: true, plan: 'free' }); };
+  w4.verifyAccessAndProceed('ramon@test.com'); await lib.sleep(400);
+  t.check('dispositivo sin datos: despues de entrar sale la pantalla de recuperar', d4.getElementById('vRestore').classList.contains('show') && !d4.getElementById('vWizard').classList.contains('show') && /Recuperar mis datos/.test(d4.getElementById('vRestore').textContent));
+  w4.startWizard();
+  t.check('Empezar de cero lleva al registro normal', d4.getElementById('vWizard').classList.contains('show'));
+  w4.lgShow('vRestore');
+  w4.fetch = function () { return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ files: [] }); } }); };
+  d4.getElementById('driveFind2').click(); await lib.sleep(1700);
+  t.check('si no hay respaldo, avisa y sigue solo al registro', d4.getElementById('vWizard').classList.contains('show'));
+  r4.close();
+
   // aviso en Inicio
   var r2 = await lib.load('/dashboard.html', { ls: { ft_checking_balance: [{ id: 'c1', name: 'Checking', amount: 100, hogar: false }], ft_drive: { on: true, pending: true, lastOk: Date.now() - 4 * 86400000, lastTry: Date.now(), lastErr: 'net' } } });
   await lib.sleep(400);

@@ -235,6 +235,18 @@
     </div>
 
     <!-- ══ ACCESO DENEGADO ══ -->
+    <!-- ══ RECUPERAR DATOS (dispositivo nuevo) ══ -->
+    <div class="lg-view" id="vRestore">
+      <div class="ok">
+        <div class="ic">☁️</div>
+        <h3 data-es="¿Recuperar tus datos?" data-en="Recover your data?">¿Recuperar tus datos?</h3>
+        <p style="color:var(--text2);margin:10px 0 18px;line-height:1.5" data-es="Si ya usabas FinTrack y activaste el respaldo, puedes traer tus cuentas y movimientos desde tu propio Google Drive." data-en="If you already used FinTrack and turned on the backup, you can bring your accounts and movements back from your own Google Drive.">Si ya usabas FinTrack y activaste el respaldo, puedes traer tus cuentas y movimientos desde tu propio Google Drive.</p>
+        <button class="lg-btn primary" id="driveFind2" onclick="lgDriveFind(true)" data-es="Recuperar mis datos" data-en="Recover my data">Recuperar mis datos</button>
+        <button class="lg-btn ghost" onclick="startWizard()" data-es="Empezar de cero" data-en="Start fresh" style="margin-top:10px">Empezar de cero</button>
+        <div class="lg-foot" data-es="Google te pedirá un permiso pequeño: solo la carpeta oculta de FinTrack en tu Drive." data-en="Google will ask for a small permission: only FinTrack's hidden folder in your Drive.">Google te pedirá un permiso pequeño: solo la carpeta oculta de FinTrack en tu Drive.</div>
+      </div>
+    </div>
+
     <div class="lg-view" id="vDenied">
       <div class="ok">
         <div class="ic">🔒</div>
@@ -396,10 +408,10 @@ function lgSetLang(l) {
 
 /* ─── VISTAS ─── */
 function lgShow(id) {
-  ['vConnect','vVerify','vDenied','vWizard','vSuccess'].forEach(function (v) {
+  ['vConnect','vVerify','vDenied','vRestore','vWizard','vSuccess'].forEach(function (v) {
     document.getElementById(v).classList.toggle('show', v === id);
   });
-  document.querySelector('.lg-lang').style.display = (id === 'vConnect' || id === 'vWizard') ? '' : 'none';
+  document.querySelector('.lg-lang').style.display = (id === 'vConnect' || id === 'vWizard' || id === 'vRestore') ? '' : 'none';
 }
 
 /* ─── GOOGLE SIGN-IN ─── */
@@ -458,7 +470,7 @@ function verifyAccessAndProceed(email) {
         if (result.creditsExtra > (c.extra || 0)) { c.extra = result.creditsExtra; FT.set('ft_ai_credits', c); }
       }
       W.name = googleUser.name || ''; W.email = googleUser.email || email; W.avatar = googleUser.avatar || '';
-      var go = function () { if (FT.getRaw('ft_user_setup')) location.replace('dashboard.html'); else startWizard(); };
+      var go = function () { if (FT.getRaw('ft_user_setup')) location.replace('dashboard.html'); else lgShow('vRestore'); };
       if (proof) FT.sessionStart(proof).then(go, go); else go();
     } else {
       showDenied(result.reason, email);
@@ -768,13 +780,17 @@ function doFinishSetup() {
 }
 
 /* ─── Recuperar desde el respaldo en Drive (telefono nuevo) ─── */
-function lgDriveFind() {
-  var L = W.lang === 'es', btn = document.getElementById('driveFind');
+function lgDriveFind(fromScreen) {
+  var L = W.lang === 'es', btn = document.getElementById(fromScreen === true ? 'driveFind2' : 'driveFind');
   var done = function () { if (btn) btn.disabled = false; };
   if (btn) btn.disabled = true;
   FT._driveToken(true).then(function (tok) {
     return FT._driveSame(tok, googleUser.email).then(function (same) { if (!same) throw new Error('account'); return FT.driveList(tok); }).then(function (files) {
-      if (!files.length) { FT.toast(L ? 'No encontré respaldos en tu Drive.' : 'No backups found in your Drive.'); done(); return; }
+      if (!files.length) {
+        FT.toast(L ? 'No encontré respaldos en tu Drive. Empecemos de cero.' : 'No backups found in your Drive. Let us start fresh.'); done();
+        if (fromScreen === true) setTimeout(startWizard, 900);
+        return;
+      }
       return FT.driveFetch(tok, files[0].id).then(function (b) {
         var c = FT.backupCounts(b), when = String(files[0].modifiedTime || '').slice(0, 10);
         return FT.confirm((L ? 'Encontré un respaldo del ' + when + ': ' + c.accounts + ' cuentas, ' + c.movements + ' movimientos y ' + c.others + ' fondos/metas/deudas/inversiones. ¿Restaurarlo?' : 'Found a backup from ' + when + ': ' + c.accounts + ' accounts, ' + c.movements + ' movements and ' + c.others + ' funds/goals/debts/investments. Restore it?'), { title: L ? 'Respaldo encontrado' : 'Backup found', okLabel: L ? 'Restaurar mis datos' : 'Restore my data' }).then(function (ok) {
