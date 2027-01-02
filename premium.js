@@ -7870,6 +7870,218 @@ FT.chatAppend = function (role, text) {
 };
 FT.chatClear = function () { FT.del(K.chatHist); };
 
+/* ─────────────────────────────────────────────────────────────────────────
+   ASESOR DE COMPRAS (2-ene-2027, aprobado por simulacion): "¿me puedo comprar esto?"
+   La app calcula TODAS las cifras y el veredicto (reglas fijas); la IA solo lo explica.
+   ───────────────────────────────────────────────────────────────────────── */
+/** Reglas que el usuario le ensena a su IA (Configuracion > Mi asistente). */
+FT.aiRules = function () {
+  var r = (FT.user() || {}).aiRules || {};
+  var custom = Array.isArray(r.custom) ? r.custom.map(function (x) { return String(x || '').trim().slice(0, 140); }).filter(Boolean).slice(0, 6) : [];
+  return {
+    noEmerg: r.noEmerg !== false,
+    waitOn: r.waitOn === true, waitOver: Math.max(1, parseFloat(r.waitOver) || 3000), waitDays: Math.max(1, Math.min(365, parseInt(r.waitDays, 10) || 30)),
+    debtFirst: r.debtFirst === true,
+    goal: String(r.goal || '').trim().slice(0, 140), custom: custom
+  };
+};
+FT.saveAiRules = function (r) { var u = FT.user() || {}; u.aiRules = r; FT.saveUser(u); FT._changed(); };
+/** Texto de las reglas para el contexto de la IA (solo reglas, nada personal). */
+FT.aiRulesText = function () {
+  var r = FT.aiRules(), es = FT.lang === 'es', L = [];
+  if (r.noEmerg) L.push(es ? 'Nunca recomendar usar el fondo de emergencia para compras.' : 'Never recommend using the emergency fund for purchases.');
+  if (r.waitOn) L.push(es ? 'En compras de ' + FT.money(r.waitOver) + ' o más, esperar ' + r.waitDays + ' días antes de comprar.' : 'For purchases of ' + FT.money(r.waitOver) + ' or more, wait ' + r.waitDays + ' days before buying.');
+  if (r.debtFirst) L.push(es ? 'Prioridad: pagar las deudas antes de compras no necesarias.' : 'Priority: pay debts before non-essential purchases.');
+  if (r.goal) L.push((es ? 'Meta principal: ' : 'Main goal: ') + r.goal);
+  r.custom.forEach(function (c) { L.push(c); });
+  return L;
+};
+/** Proxima fecha de cheque (Date) segun la frecuencia configurada, o null si no se puede saber. */
+FT.nextPayday = function () {
+  try {
+    var u = FT.user() || {}, freq = u.payFreq || 'weekly', today = new Date(); today.setHours(0, 0, 0, 0);
+    var chq = FT.cheques().map(function (c) { return String(c.fecha || ''); }).filter(Boolean).sort(), last = chq.length ? chq[chq.length - 1] : null;
+    if (freq === 'weekly') {
+      var idx = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 }[u.payDay || 'thursday'];
+      if (idx == null) return null;
+      var add = (idx - today.getDay() + 7) % 7;
+      if (add === 0 && last === FT.todayISO()) add = 7;
+      var d = new Date(today); d.setDate(d.getDate() + add); return d;
+    }
+    if (!last) return null;
+    var n = new Date(last + 'T00:00:00'); if (isNaN(n.getTime())) return null;
+    for (var i = 0; i < 400 && n < today; i++) { if (freq === 'biweekly') n.setDate(n.getDate() + 14); else n.setMonth(n.getMonth() + 1); }
+    return n < today ? null : n;
+  } catch (e) { return null; }
+};
+/** Opciones de "¿de donde saldria el dinero?" con lo que hay libre en cada una. */
+FT.purchaseSources = function () {
+  var es = FT.lang === 'es', out = [];
+  FT.checking().forEach(function (a) {
+    var ic = a.kind === 'savings' ? '🐷' : a.kind === 'invest' ? '📈' : a.kind === 'cash' ? '💵' : a.hogar ? '🏠' : '💳';
+    out.push({ key: String(a.id), type: 'acct', icon: ic, label: a.name, bal: FT.accountFree(a), hogar: !!a.hogar });
+  });
+  FT.savingsFunds().forEach(function (f) { var b = parseFloat(f.actual) || 0; if (b > 0.004) out.push({ key: 'fund:' + f.id, type: 'fund', icon: f.emoji || '💵', label: f.name, bal: b }); });
+  var eb = FT.emergencyBalance(); if (eb > 0.004) out.push({ key: 'emerg:', type: 'emerg', icon: '🛟', label: es ? 'Emergencia' : 'Emergency', bal: eb });
+  var inv = FT.investments('').reduce(function (a, i) { return a + FT.investmentValue(i); }, 0);
+  if (inv > 0.004) out.push({ key: 'invest:', type: 'invest', icon: '📈', label: es ? 'Inversiones' : 'Investments', bal: inv });
+  out.push({ key: 'months:', type: 'months', icon: '📆', label: es ? 'A meses' : 'In installments', bal: null });
+  return out;
+};
+/** Pago mensual de un plan a meses (apr en %, 0 = sin interes). */
+FT.installment = function (amount, months, apr) {
+  months = Math.max(1, Math.round(months || 1)); var r = (parseFloat(apr) || 0) / 100 / 12;
+  var pay = r > 0 ? amount * r / (1 - Math.pow(1 + r, -months)) : amount / months;
+  return { monthly: Math.round(pay * 100) / 100, total: Math.round(pay * months * 100) / 100, interest: Math.round((pay * months - amount) * 100) / 100 };
+};
+/** Todas las cifras y el veredicto de una compra. o = {desc, amount, key, months, apr}. Devuelve null si el monto no sirve. */
+FT.purchaseCalc = function (o) {
+  var es = FT.lang === 'es', amount = Math.round(Math.abs(parseFloat(o && o.amount) || 0) * 100) / 100;
+  if (!amount) return null;
+  var rules = FT.aiRules(), money = function (n) { return FT.money(n, { cents: true }); };
+  var src = FT.purchaseSources().find(function (x) { return x.key === String(o.key); });
+  if (!src) return null;
+  var months = src.type === 'months' ? Math.max(1, Math.round(parseFloat(o.months) || 6)) : 0;
+  var plan = months ? FT.installment(amount, months, o.apr) : null;
+  var upfront = months ? 0 : amount, firstOut = months ? plan.monthly : amount;
+  var u = FT.user() || {}, defId = u.defaultAccountId;
+  // para "a meses" se paga desde la cuenta principal (o la primera personal)
+  var payAcct = src.type === 'acct' ? src : (months ? (FT.purchaseSources().find(function (x) { return x.type === 'acct' && String(x.key) === String(defId) && !x.hogar; }) || FT.purchaseSources().find(function (x) { return x.type === 'acct' && !x.hogar; })) : null);
+  var today = new Date(); today.setHours(0, 0, 0, 0);
+  var pd = FT.nextPayday(), payDays = pd ? Math.round((pd - today) / 86400000) : null;
+  var horizon = pd || new Date(today.getTime() + 14 * 86400000), todayIso = FT.todayISO(), hzIso = FT.date(horizon, 'ISO');
+  var upcoming = FT.recurAllList().filter(function (r) { return !r.paused && (r.pk === 'debt' || r.pk === 'sub' || r.pk === 'serv') && r.nextDate && String(r.nextDate) >= todayIso && String(r.nextDate) <= hzIso; })
+    .map(function (r) { return { name: r.name, amount: r.amount, date: r.nextDate }; });
+  var reserved = upcoming.reduce(function (a, r) { return a + r.amount; }, 0);
+  var isHogar = !!(src.type === 'acct' && src.hogar);
+  var availBefore = isHogar ? null : FT.personalAvailable(), availAfter = isHogar ? null : availBefore - firstOut;
+  var debtTotal = FT.debts().reduce(function (a, d) { return a + (parseFloat(d.balance) || 0); }, 0);
+  var needs = (function () { var inc = parseFloat(u.income) || 0, base = FT.hogarConnected() ? inc * FT.personalPct() / 100 : inc; return Math.round(base * .5); })();
+  var reasons = [], hard = 0;
+  function R(sev, txt) { reasons.push({ sev: sev, text: txt }); if (sev === 'no') hard++; }
+  var balBefore = src.type === 'months' ? (payAcct ? payAcct.bal : null) : src.bal, balAfter = balBefore == null ? null : balBefore - firstOut;
+  if (balBefore != null && balAfter < -0.004) R('no', es ? 'No alcanza: ' + src.label + ' tiene ' + money(balBefore) + ' y necesitas ' + money(firstOut) + '.' : 'Not enough: ' + src.label + ' has ' + money(balBefore) + ' and you need ' + money(firstOut) + '.');
+  if (src.type === 'emerg') R(rules.noEmerg ? 'no' : 'ajuste', rules.noEmerg ? (es ? 'Tu regla: no tocar el fondo de emergencia para compras.' : 'Your rule: do not touch the emergency fund for purchases.') : (es ? 'El fondo de emergencia es para emergencias reales, no para compras.' : 'The emergency fund is for real emergencies, not purchases.'));
+  if (src.type === 'invest') R('ajuste', es ? 'Vender inversiones para comprar frena su crecimiento y puede generar impuestos.' : 'Selling investments to buy slows their growth and may trigger taxes.');
+  var afterRes = null;
+  if (payAcct && balAfter != null && balAfter >= -0.004) {
+    afterRes = balAfter - reserved;
+    if (afterRes < -0.004) R('ajuste', es ? 'Antes de tu próximo cheque' + (payDays != null ? ' (en ' + payDays + ' día' + (payDays === 1 ? '' : 's') + ')' : '') + ' aún salen ' + money(reserved) + ' en pagos; esa cuenta quedaría en ' + money(afterRes) + '.' : 'Before your next paycheck' + (payDays != null ? ' (in ' + payDays + ' day' + (payDays === 1 ? '' : 's') + ')' : '') + ' ' + money(reserved) + ' still goes out in bills; that account would be at ' + money(afterRes) + '.');
+  }
+  if (availAfter != null && availAfter < -0.004) R('ajuste', es ? 'Te pasas de tu disponible del mes por ' + money(-availAfter) + '.' : 'You would go over this month\'s available by ' + money(-availAfter) + '.');
+  if (rules.waitOn && amount >= rules.waitOver) R('ajuste', es ? 'Tu regla: en compras de ' + FT.money(rules.waitOver) + ' o más, esperar ' + rules.waitDays + ' días.' : 'Your rule: for purchases of ' + FT.money(rules.waitOver) + ' or more, wait ' + rules.waitDays + ' days.');
+  if (rules.debtFirst && debtTotal > 0.004) R('ajuste', es ? 'Tu regla: primero las deudas (debes ' + money(debtTotal) + ').' : 'Your rule: debts first (you owe ' + money(debtTotal) + ').');
+  if (plan && plan.interest > 0.004) R('info', es ? 'Pagarías ' + money(plan.interest) + ' de interés en total.' : 'You would pay ' + money(plan.interest) + ' in total interest.');
+  var emAfter = src.type === 'emerg' ? Math.max(0, src.bal - amount) : FT.emergencyBalance();
+  var emTarget = needs * 3;
+  var verdict = hard > 0 ? 'no' : (reasons.some(function (r) { return r.sev === 'ajuste'; }) ? 'ajuste' : 'si');
+  var alts = [];
+  if (pd && payDays > 0 && afterRes != null && afterRes < -0.004) alts.push({ icon: '⏳', title: es ? 'Esperar al cheque (' + FT.date(pd, 'D MMM') + ')' : 'Wait for your paycheck (' + FT.date(pd, 'D MMM') + ')', text: es ? 'Entra dinero y los pagos pendientes ya no aprietan.' : 'Money comes in and the pending bills no longer squeeze you.' });
+  var bigFund = FT.purchaseSources().find(function (x) { return x.type === 'fund' && x.bal >= amount && x.key !== src.key; });
+  var bigAcct = FT.purchaseSources().find(function (x) { return x.type === 'acct' && !x.hogar && x.bal - amount - 0 >= reserved && x.key !== src.key && x.bal >= amount; });
+  if (bigAcct && src.type !== 'months') alts.push({ icon: '🏦', title: es ? 'Pagar de ' + bigAcct.label : 'Pay from ' + bigAcct.label, text: es ? 'Ahí tienes ' + money(bigAcct.bal) + ' libres y cubre los pagos pendientes.' : 'It has ' + money(bigAcct.bal) + ' free and covers the pending bills.' });
+  else if (bigFund && src.type !== 'months') alts.push({ icon: bigFund.icon, title: es ? 'Pagar de ' + bigFund.label : 'Pay from ' + bigFund.label, text: es ? 'Ese fondo tiene ' + money(bigFund.bal) + ' y no toca tu cuenta.' : 'That fund has ' + money(bigFund.bal) + ' and leaves your account alone.' });
+  if (!months) { var p6 = FT.installment(amount, 6, 0); alts.push({ icon: '📆', title: es ? 'A 6 meses sin interés' : '6 months, no interest', text: es ? 'Serían ' + money(p6.monthly) + ' al mes (si la tienda lo ofrece).' : 'It would be ' + money(p6.monthly) + ' a month (if the store offers it).' }); }
+  if (rules.waitOn && amount >= rules.waitOver) alts.push({ icon: '🗓️', title: es ? 'Esperar ' + rules.waitDays + ' días' : 'Wait ' + rules.waitDays + ' days', text: es ? 'Si después de ese tiempo lo sigues queriendo, cómpralo.' : 'If you still want it after that, buy it.' });
+  alts.push({ icon: '🏷️', title: es ? 'Buscar una opción de ~' + FT.money(Math.round(amount * .6)) : 'Look for an option around ' + FT.money(Math.round(amount * .6)), text: es ? 'Un 40% menos suele caber sin tocar nada más.' : '40% less usually fits without touching anything else.' });
+  return { desc: String(o.desc || '').slice(0, 80), amount: amount, key: src.key, srcType: src.type, srcLabel: src.label, srcIcon: src.icon, hogar: isHogar,
+    months: months, apr: parseFloat(o.apr) || 0, plan: plan, firstOut: firstOut, balBefore: balBefore, balAfter: balAfter, payAcctLabel: payAcct ? payAcct.label : null,
+    payDays: payDays, paydayISO: pd ? FT.date(pd, 'ISO') : null, upcoming: upcoming, reserved: reserved, afterReserved: afterRes,
+    availBefore: availBefore, availAfter: availAfter, emAfter: emAfter, emTarget: emTarget, debtTotal: debtTotal,
+    reasons: reasons, verdict: verdict, alts: alts.slice(0, 4), date: todayIso };
+};
+/** Pantalla "Mi asistente": las reglas con las que la IA te aconseja (se mandan a la IA solo como texto de reglas). */
+FT.openAiRules = function () {
+  var es = FT.lang === 'es', r = FT.aiRules();
+  var E = function (s2) { return String(s2 == null ? '' : s2).replace(/[&<>"]/g, function (x) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]; }); };
+  var sw = function (id, on, label) { return '<label style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--hair);font-size:13px"><span>' + label + '</span><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + ' style="width:22px;height:22px;accent-color:var(--g-main)"></label>'; };
+  var inp = 'width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid var(--hair);border-radius:10px;font-size:14px;margin-top:4px';
+  var cust = []; for (var i = 0; i < 3; i++) cust.push('<input class="arC" maxlength="140" style="' + inp + ';margin-top:6px" placeholder="' + (es ? 'Ej: no compro a meses con interés' : 'E.g. I never buy with interest') + '" value="' + E(r.custom[i] || '') + '">');
+  FT.sheet({ title: '🤖 ' + (es ? 'Mi asistente' : 'My assistant'),
+    html: '<p style="font-size:12.5px;color:var(--text3);margin:0 0 6px;line-height:1.45">' + (es ? 'Enséñale a tu asistente cómo quieres que te aconseje. Las sigue en el chat y al decidir compras. A la IA solo viajan estas reglas, no tu nombre ni tu correo.' : 'Teach your assistant how you want to be advised. It follows them in the chat and when deciding purchases. Only these rules are sent to the AI, not your name or email.') + '</p>' +
+      sw('arEm', r.noEmerg, es ? 'Nunca usar mi fondo de emergencia para compras' : 'Never use my emergency fund for purchases') +
+      sw('arWait', r.waitOn, es ? 'Esperar antes de compras grandes' : 'Wait before big purchases') +
+      '<div style="display:flex;gap:8px;padding:6px 0 4px"><label style="flex:1;font-size:11.5px;color:var(--text3)">' + (es ? 'Desde $' : 'From $') + '<input id="arOver" type="number" inputmode="decimal" min="1" value="' + r.waitOver + '" style="' + inp + '"></label><label style="flex:1;font-size:11.5px;color:var(--text3)">' + (es ? 'Días de espera' : 'Days to wait') + '<input id="arDays" type="number" inputmode="numeric" min="1" max="365" value="' + r.waitDays + '" style="' + inp + '"></label></div>' +
+      sw('arDebt', r.debtFirst, es ? 'Primero pagar mis deudas' : 'Pay my debts first') +
+      '<div style="font-size:12px;font-weight:700;margin:12px 0 2px">' + (es ? 'Mi meta principal' : 'My main goal') + '</div><input id="arGoal" maxlength="140" style="' + inp + '" placeholder="' + (es ? 'Ej: ahorrar $20,000 para el viaje' : 'E.g. save $20,000 for the trip') + '" value="' + E(r.goal) + '">' +
+      '<div style="font-size:12px;font-weight:700;margin:12px 0 0">' + (es ? 'Otras reglas tuyas (opcional)' : 'Your other rules (optional)') + '</div>' + cust.join(''),
+    actions: [{ label: es ? 'Guardar' : 'Save', primary: true, keepOpen: true, onClick: function () {
+      var q = function (id) { return document.getElementById(id); };
+      FT.saveAiRules({ noEmerg: q('arEm').checked, waitOn: q('arWait').checked, waitOver: Math.max(1, parseFloat(q('arOver').value) || 3000), waitDays: Math.max(1, Math.min(365, parseInt(q('arDays').value, 10) || 30)), debtFirst: q('arDebt').checked, goal: q('arGoal').value.trim().slice(0, 140),
+        custom: [].slice.call(document.querySelectorAll('.arC')).map(function (x) { return x.value.trim().slice(0, 140); }).filter(Boolean).slice(0, 6) });
+      FT.closeTop(); FT.toast(es ? '✓ Guardado' : '✓ Saved');
+    } }, { label: es ? 'Cancelar' : 'Cancel', onClick: function () {} }] });
+};
+/** Resumen en texto de la compra para la IA: solo cifras ya calculadas por la app. */
+FT.purchaseFacts = function (c) {
+  var es = FT.lang === 'es', m = function (n) { return FT.money(n, { cents: true }); }, L = [];
+  L.push((es ? 'COMPRA: ' : 'PURCHASE: ') + (c.desc || (es ? 'sin nombre' : 'unnamed')) + ' — ' + m(c.amount) + (c.months ? ' ' + (es ? 'a ' : 'over ') + c.months + (es ? ' meses' : ' months') + ' (' + m(c.plan.monthly) + (es ? '/mes' : '/mo') + ', ' + (es ? 'interés total ' : 'total interest ') + m(c.plan.interest) + ')' : '') + '.');
+  L.push((es ? 'Saldría de: ' : 'Would come from: ') + c.srcIcon + ' ' + c.srcLabel + (c.balBefore != null ? ' (' + (es ? 'tiene ' : 'has ') + m(c.balBefore) + (es ? ', quedaría ' : ', would be ') + m(c.balAfter) + ')' : '') + '.');
+  if (c.payDays != null) L.push((es ? 'Días al próximo cheque: ' : 'Days to next paycheck: ') + c.payDays + '. ' + (es ? 'Pagos que salen antes: ' : 'Bills due before: ') + m(c.reserved) + (c.upcoming.length ? ' (' + c.upcoming.map(function (r) { return r.name + ' ' + m(r.amount); }).join(', ') + ')' : '') + '.');
+  if (c.afterReserved != null) L.push((es ? 'La cuenta quedaría, ya con esos pagos, en ' : 'The account would be, after those bills, at ') + m(c.afterReserved) + '.');
+  if (c.availBefore != null) L.push((es ? 'Disponible personal del mes: ' : 'Personal available this month: ') + m(c.availBefore) + ' → ' + m(c.availAfter) + '.');
+  if (c.debtTotal > 0) L.push((es ? 'Deudas totales: ' : 'Total debts: ') + m(c.debtTotal) + '.');
+  L.push((es ? 'VEREDICTO DE LA APP (no lo cambies): ' : 'APP VERDICT (do not change it): ') + ({ si: es ? 'SÍ' : 'YES', ajuste: es ? 'SÍ, CON AJUSTE' : 'YES, WITH AN ADJUSTMENT', no: es ? 'MEJOR NO' : 'BETTER NOT' })[c.verdict] + '.');
+  c.reasons.forEach(function (r) { L.push('- ' + r.text); });
+  return L.join('\n');
+};
+/** Instrucciones + reglas del usuario + cifras, para pedirle a la IA solo la explicacion. */
+FT.purchasePrompt = function (c) {
+  var es = FT.lang === 'es', rules = FT.aiRulesText();
+  return (es
+    ? '\n\n=== ASESOR DE COMPRAS ===\nLa app YA calculó las cifras y el veredicto de abajo. Tu trabajo es explicarlo en 3 a 4 frases cortas, cálidas y directas, en texto plano, usando SOLO estas cifras (no inventes ni recalcules nada) y sin cambiar el veredicto. Menciona la alternativa más útil si la hay. No pidas datos. Responde con UN objeto JSON crudo: {"reply":"...","entries":[]}. Esto es orientación, no asesoría financiera profesional.'
+    : '\n\n=== PURCHASE ADVISOR ===\nThe app ALREADY computed the figures and verdict below. Your job is to explain it in 3 to 4 short, warm, direct sentences in plain text, using ONLY these figures (do not invent or recompute anything) and without changing the verdict. Mention the most useful alternative if any. Do not ask for data. Reply with ONE raw JSON object: {"reply":"...","entries":[]}. This is guidance, not professional financial advice.') +
+    (rules.length ? '\n' + (es ? 'REGLAS DEL USUARIO (respétalas):' : "USER'S RULES (respect them):") + '\n- ' + rules.join('\n- ') : '') + '\n\n' + FT.purchaseFacts(c);
+};
+/** Explicacion sin IA (si falla la conexion): el usuario siempre recibe una respuesta. */
+FT.purchaseFallbackText = function (c) {
+  var es = FT.lang === 'es', t = { si: es ? 'Sí puedes comprarlo.' : 'Yes, you can buy it.', ajuste: es ? 'Puedes, pero con cuidado.' : 'You can, but carefully.', no: es ? 'Mejor no por ahora.' : 'Better not for now.' }[c.verdict];
+  var rs = c.reasons.filter(function (r) { return r.sev !== 'info'; }).map(function (r) { return r.text; });
+  return t + (rs.length ? ' ' + rs.slice(0, 2).join(' ') : '') + (c.alts.length ? ' ' + (es ? 'Opción: ' : 'Option: ') + c.alts[0].title + '.' : '');
+};
+/** Reporte del impacto (pantalla completa; se puede guardar como PDF con el dialogo de imprimir). */
+FT.purchaseReport = function (c) {
+  if (!c) return;
+  var es = FT.lang === 'es', m = function (n) { return FT.money(n, { cents: true }); };
+  var E = function (s2) { return String(s2 == null ? '' : s2).replace(/[&<>"]/g, function (x) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[x]; }); };
+  var col = { si: '#1f9d55', ajuste: '#e6a100', no: '#c0392b' }[c.verdict], lab = { si: es ? 'Sí' : 'Yes', ajuste: es ? 'Sí, con ajuste' : 'Yes, with an adjustment', no: es ? 'Mejor no' : 'Better not' }[c.verdict], ic = { si: '🟢', ajuste: '🟡', no: '🔴' }[c.verdict];
+  function bar(pct, color) { pct = Math.max(2, Math.min(100, pct)); return '<div style="height:12px;background:#e6e6ec;border-radius:99px;overflow:hidden;margin:4px 0 6px"><i style="display:block;height:100%;width:' + pct + '%;background:' + color + ';border-radius:99px"></i></div>'; }
+  var card = function (t2, inner) { return '<div style="background:#fff;border-radius:18px;padding:14px;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,.07)"><div style="font-size:13px;font-weight:800;margin-bottom:8px;color:#3a3a40">' + t2 + '</div>' + inner + '</div>'; };
+  var ln = function (a, b, neg) { return '<div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:6px 0;border-bottom:1px solid #eee"><span>' + a + '</span><b style="' + (neg ? 'color:#c0392b' : '') + '">' + b + '</b></div>'; };
+  var h = '<div style="background:linear-gradient(135deg,' + col + ',' + col + 'cc);color:#fff;border-radius:20px;padding:18px;margin-bottom:12px"><div style="font-size:12px;opacity:.9">' + (es ? 'Compra' : 'Purchase') + (c.desc ? ': ' + E(c.desc) : '') + '</div><div style="font-size:28px;font-weight:800;margin:4px 0">' + m(c.amount) + '</div><span style="display:inline-block;background:rgba(255,255,255,.25);border-radius:99px;padding:4px 12px;font-size:13px;font-weight:700">' + ic + ' ' + lab + '</span>' + (c.months ? '<div style="font-size:12px;margin-top:10px;opacity:.95">' + (es ? 'A ' : 'Over ') + c.months + (es ? ' meses: ' : ' months: ') + m(c.plan.monthly) + (es ? ' al mes' : '/mo') + '</div>' : '') + '</div>';
+  if (c.balBefore != null) {
+    var mx = Math.max(c.balBefore, 1), neg = c.balAfter < 0;
+    h += card((es ? 'De dónde sale: ' : 'Where it comes from: ') + E(c.srcIcon + ' ' + (c.months ? (c.payAcctLabel || c.srcLabel) : c.srcLabel)), bar(c.balBefore / mx * 100, '#1f9d55') + '<div style="display:flex;justify-content:space-between;font-size:12px;color:#55555c"><span>' + (es ? 'Hoy ' : 'Today ') + m(c.balBefore) + '</span><span style="' + (neg ? 'color:#c0392b;font-weight:700' : '') + '">' + (es ? 'Después ' : 'After ') + m(c.balAfter) + '</span></div>' + bar(Math.max(0, c.balAfter) / mx * 100, neg ? '#c0392b' : '#e6a100'));
+  } else h += card(E(c.srcIcon + ' ' + c.srcLabel), '<div style="font-size:13px;color:#55555c">' + (es ? 'Compra de la casa: se revisa con la cuenta conjunta.' : 'Household purchase: checked against the joint account.') + '</div>');
+  var fx = '';
+  if (c.availBefore != null) fx += ln(es ? 'Disponible del mes' : 'Available this month', m(c.availBefore) + ' → ' + m(c.availAfter), c.availAfter < 0);
+  if (c.payDays != null) fx += ln(es ? 'Días al próximo cheque' : 'Days to next paycheck', String(c.payDays));
+  fx += ln(es ? 'Pagos que salen antes del cheque' : 'Bills due before paycheck', '−' + m(c.reserved));
+  if (c.afterReserved != null) fx += ln(es ? 'Cuenta tras compra y pagos' : 'Account after purchase and bills', m(c.afterReserved), c.afterReserved < 0);
+  if (c.srcType === 'emerg') fx += ln(es ? 'Emergencia (meta 3 meses de necesidades)' : 'Emergency (3-month needs goal)', m(c.emAfter) + ' / ' + m(c.emTarget), c.emAfter < c.emTarget);
+  if (c.debtTotal > 0) fx += ln(es ? 'Deudas que tienes' : 'Debts you have', m(c.debtTotal));
+  h += card(es ? 'Efecto en tu mes' : 'Effect on your month', fx);
+  if (c.upcoming.length) h += card(es ? 'Pagos próximos' : 'Upcoming bills', c.upcoming.map(function (r) { return ln(E(r.name) + ' · ' + FT.date(r.date, 'D MMM'), m(r.amount)); }).join(''));
+  if (c.months) {
+    var n = Math.min(c.months, 12), cols = '';
+    for (var i = 0; i < n; i++) cols += '<div style="flex:1;height:100%;background:#1f9d55;border-radius:6px 6px 2px 2px"></div>';
+    h += card(es ? 'Comprando a meses' : 'Paying in installments', '<div style="display:flex;gap:4px;height:46px;margin-bottom:8px">' + cols + '</div>' + ln(es ? 'Pago mensual' : 'Monthly payment', m(c.plan.monthly)) + ln(es ? 'Duración' : 'Duration', c.months + (es ? ' meses' : ' months')) + ln(es ? 'Interés total' : 'Total interest', m(c.plan.interest), c.plan.interest > 0) + ln(es ? 'Total a pagar' : 'Total to pay', m(c.plan.total)));
+  }
+  var why = c.reasons.filter(function (r) { return r.sev !== 'info'; });
+  if (why.length) h += card(es ? 'Por qué' : 'Why', why.map(function (r) { return '<div style="font-size:13px;padding:5px 0;line-height:1.4">' + (r.sev === 'no' ? '🔴' : '🟡') + ' ' + E(r.text) + '</div>'; }).join(''));
+  if (c.alts.length) h += card(es ? 'Alternativas' : 'Alternatives', c.alts.map(function (a) { return '<div style="display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #eee;font-size:13px"><span style="font-size:20px">' + a.icon + '</span><div><b>' + E(a.title) + '</b><br>' + E(a.text) + '</div></div>'; }).join(''));
+  h += '<div style="font-size:11px;color:#8a8a92;text-align:center;margin:8px 0 14px">' + (es ? 'Orientación, no asesoría financiera · Hecho con tus datos del ' : 'Guidance, not financial advice · Made with your data from ') + FT.date(c.date, 'D MMM') + '</div>';
+  var old = document.getElementById('ftRep'); if (old) old.remove();
+  var ov = document.createElement('div'); ov.id = 'ftRep';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#f2f2f7;overflow:auto;-webkit-overflow-scrolling:touch';
+  ov.innerHTML = '<style>@media print{body>*:not(#ftRep){display:none!important}#ftRep{position:static!important;overflow:visible!important}.rep-noprint{display:none!important}}</style>' +
+    '<div style="max-width:520px;margin:0 auto;padding:14px 14px 40px"><div class="rep-noprint" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><b style="font-size:16px">📄 ' + (es ? 'Reporte del impacto' : 'Impact report') + '</b><button type="button" id="ftRepX" style="border:0;background:#fff;border-radius:99px;padding:8px 14px;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.12)">' + (es ? 'Cerrar' : 'Close') + '</button></div>' + h +
+    '<button type="button" id="ftRepPdf" class="rep-noprint" style="display:block;width:100%;border:0;border-radius:14px;padding:13px;font-weight:800;font-size:15px;background:#1f9d55;color:#fff;box-shadow:0 2px 6px rgba(31,157,85,.35)">⬇️ ' + (es ? 'Guardar como PDF' : 'Save as PDF') + '</button></div>';
+  document.body.appendChild(ov);
+  ov.querySelector('#ftRepX').onclick = function () { ov.remove(); };
+  ov.querySelector('#ftRepPdf').onclick = function () { try { window.print(); } catch (e) {} };
+};
+
 /** Arma el resumen de finanzas del usuario que se manda como `system` a Claude
  *  en cada pregunta — números reales, acotado (top de categorías/próximos
  *  recurrentes) para no disparar el consumo de tokens sin importar cuántos
@@ -7946,6 +8158,10 @@ FT.buildFinanceContext = function () {
       return r.name + ' ' + FT.money(r.amount) + ' (' + FT.date(r.nextDate) + ')';
     }).join(' | ') + '.');
   }
+  var accts = FT.checking().filter(function (a) { return !a.hogar; });
+  if (accts.length) L.push((es ? 'Cuentas personales (saldo libre)' : 'Personal accounts (free balance)') + ': ' + accts.map(function (a) { return a.name + ' ' + FT.money(FT.accountFree(a)); }).join(', ') + '.');
+  var rulesTxt = FT.aiRulesText();
+  if (rulesTxt.length) L.push((es ? 'REGLAS DEL USUARIO para tus consejos (respétalas): ' : "USER'S RULES for your advice (respect them): ") + rulesTxt.join(' | '));
   L.push(hogarOn
     ? (es ? 'Hogar compartido: conectado.' : 'Shared household: connected.')
     : (es ? 'Hogar compartido: no conectado — todos los datos de arriba son solo de este usuario.' : 'Shared household: not connected — all data above is this user only.'));
